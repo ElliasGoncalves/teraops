@@ -44,3 +44,35 @@ tracked files and off disk.
 ## D-08 Critical GPU temperature fires without a `for` delay
 `GpuTemperatureCritical` (> 85 °C) fires on the first evaluation; the 80 °C warning needs 2 minutes.
 Reason: at 85 °C the user should know immediately; warnings tolerate short spikes.
+
+## D-09 Single initial migration
+All tables (including those used by later blocks) are created by migration `0001`. Reason: nothing has been
+deployed yet; one coherent schema is simpler to review. Later schema changes get their own migrations, and a
+test checks that migrations and models never drift.
+
+## D-10 Sessions: 72 h idle, 14 days absolute
+Sessions expire after 72 hours without use or 14 days in any case. Reason: the phone app should not ask for
+TOTP every day; dangerous actions are protected separately by step-up authentication.
+
+## D-11 Login is one request; TOTP replay is blocked
+`POST /v1/auth/login` takes username, password and a TOTP or recovery code. Without a code it answers
+`TOTP_REQUIRED`, so the UI can ask for the code on a second screen. The last accepted TOTP time step is
+stored per user, so a code cannot be used twice (login and step-up need different codes).
+
+## D-12 How "setup only from localhost" is decided
+Setup is allowed when no user exists, the `Host` header is `localhost`/`127.0.0.1`/`[::1]`, no tunnel header
+(`CF-Connecting-IP`, `Tailscale-User-Login`) is present, and the client address (after trusted-proxy
+resolution) is loopback or a Docker bridge address. Reason: Docker Desktop delivers connections to published
+ports from the bridge gateway (for example 172.20.0.1), not 127.0.0.1. Because published ports bind to
+127.0.0.1, only this machine can produce such a connection. On a server, keep the ports on 127.0.0.1 and
+run setup through an SSH tunnel or locally before exposing the stack.
+
+## D-13 Rate limits are in memory
+Login (10 attempts per address per 5 minutes, 5 failures per username per 15 minutes) and step-up
+(5 failures per user per 15 minutes) are tracked in the single API process. Reason: one API instance, no
+Redis needed; a restart only resets the counters.
+
+## D-14 CSRF: SameSite=Strict plus double-submit token plus Origin check
+Session cookie is httpOnly, Secure, SameSite=Strict. A second, readable cookie holds an HMAC of the session
+token that the web app must echo in `X-CSRF-Token` on every unsafe request, and any request with a foreign
+`Origin` is refused. Reason: defence in depth; SameSite alone does not cover every browser and proxy setup.

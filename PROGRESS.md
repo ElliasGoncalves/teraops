@@ -7,7 +7,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 0 | Preflight | done |
 | 1 | Skeleton and docs | done |
 | 2 | Infrastructure | done |
-| 3 | API core | pending |
+| 3 | API core | done |
 | 4 | Devices and agent protocol | pending |
 | 5 | Go agent | pending |
 | 6 | Web PWA | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 3: API core (FastAPI app, models, migrations, auth with TOTP, setup, sessions, step-up, audit).
+Block 4: devices, pairing, agent WebSocket hub, signed commands, metrics ingestion, history queries.
 
 ## Known issues
 

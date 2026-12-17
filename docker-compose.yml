@@ -79,6 +79,36 @@ services:
       retries: 10
       start_period: 10s
 
+  api:
+    build: ./api
+    image: teraops-api:0.1.0
+    <<: [*restart, *logging]
+    environment:
+      TERAOPS_ENV: ${TERAOPS_ENV:-production}
+      DATABASE_URL: postgresql+asyncpg://teraops:${POSTGRES_PASSWORD:?run scripts/gen-secrets first}@postgres:5432/teraops
+      PROMETHEUS_URL: http://prometheus:9090
+      PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-http://localhost:7950}
+      AGENT_API_URL: ${AGENT_API_URL:-http://<SERVER_HOST>:7951}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      SECRET_KEY: ${SECRET_KEY:?run scripts/gen-secrets first}
+      COMMAND_SIGNING_KEY: ${COMMAND_SIGNING_KEY:?run scripts/gen-secrets first}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@example.invalid}
+      ALERTMANAGER_WEBHOOK_TOKEN: ${ALERTMANAGER_WEBHOOK_TOKEN:?run scripts/gen-secrets first}
+      SIMULATOR_ENABLED: ${SIMULATOR_ENABLED:-false}
+      SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
+      TEST_HELPERS_ENABLED: ${TEST_HELPERS_ENABLED:-false}
+      HIVEOS_API_TOKEN: ${HIVEOS_API_TOKEN:-}
+      HIVEOS_FARM_ID: ${HIVEOS_FARM_ID:-}
+    ports:
+      - "127.0.0.1:${TERAOPS_API_PORT:-7951}:8000"
+    networks: [internal]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_healthy
+
   grafana:
     image: grafana/grafana:11.4.0
     profiles: [grafana]
