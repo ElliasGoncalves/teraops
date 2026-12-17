@@ -1,0 +1,288 @@
+"""Devices: pairing codes, list and detail, edit, remove, actions, commands and history."""
+
+from __future__ import annotations
+
+import secrets
+from datetime import timedelta
+from typing import Any
+
+from fastapi import APIRouter, Depends, Query, Request
+from pydantic import BaseModel, Field
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .. import audit
+from ..db import now
+from ..deps import AuthContext, consume_step_up, get_db, require_user, settings_of
+from ..envelope import ApiError, iso, new_id, ok, page
+from ..models import Alert, Command, Device, PairingCode
+from ..schemas import DEVICE_TYPES, KNOWN_ACTIONS
+from ..security.crypto import token_hash
+from ..services import devices as svc
+from ..services.prom import device_history
+
+router = APIRouter(prefix="/v1", tags=["devices"])
+
+PAIRING_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"
+TAG_PATTERN = r"^[a-z0-9][a-z0-9-]{0,23}$"
+
+
+def new_pairing_code() -> str:
+    raw = "".join(secrets.choice(PAIRING_ALPHABET) for _ in range(8))
+    return f"{raw[:4]}-{raw[4:]}"
+
+
+def normalize_pairing_code(code: str) -> str:
+    raw = (code or "").strip().upper().replace("-", "").replace(" ", "")
+    return f"{raw[:4]}-{raw[4:]}" if len(raw) == 8 else raw
+
+
+def install_commands(server: str, code: str) -> dict[str, str]:
+    return {
+        "linux": (
+            "sudo install -m 0755 teraops-agent-linux-amd64 /usr/local/bin/teraops-agent\n"
+            f"sudo teraops-agent pair --server {server} --code {code} --config /etc/teraops/agent.yaml\n"
+            "sudo install -m 0644 teraops-agent.service /etc/systemd/system/teraops-agent.service\n"
+            "sudo systemctl daemon-reload && sudo systemctl enable --now teraops-agent"
+        ),
+        "windows": (
+            "New-Item -ItemType Directory -Force C:\\ProgramData\\TeraOps | Out-Null\n"
+            f".\\teraops-agent.exe pair --server {server} --code {code} --config C:\\ProgramData\\TeraOps\\agent.yaml\n"
+            ".\\teraops-agent.exe run --config C:\\ProgramData\\TeraOps\\agent.yaml"
+        ),
+    }
+
+
+async def get_device(db: AsyncSession, device_id: str) -> Device:
+    device = await db.get(Device, device_id)
+    if device is None:
+        raise ApiError("RESOURCE_NOT_FOUND")
+    return device
+
+
+async def alert_counts(db: AsyncSession) -> dict[str, int]:
+    rows = await db.execute(
+        select(Alert.device_id, func.count()).where(Alert.status == "firing").group_by(Alert.device_id)
+    )
+    return {device_id: count for device_id, count in rows.all() if device_id}
+
+
+# --- Pairing codes ---
+
+
+class PairingCodeIn(BaseModel):
+    name: str = Field(min_length=1, max_length=64)
+    device_type: str = Field(default="server", pattern="^(server|desktop|notebook)$")
+
+
+async def create_pairing(
+    db: AsyncSession, settings, name: str, device_type: str, created_by: str, simulated: bool = False
+) -> tuple[PairingCode, str]:
+    code = new_pairing_code()
+    row = PairingCode(
+        id=new_id("pair"),
+        code_hash=token_hash(settings.secret_key, code, "pairing"),
+        name=name.strip(),
+        device_type=device_type,
+        simulated=simulated,
+        created_by=created_by,
+        expires_at=now() + timedelta(seconds=settings.pairing_code_ttl_seconds),
+    )
+    db.add(row)
+    return row, code
+
+
+@router.post("/devices/pairing-codes")
+async def create_pairing_code(
+    body: PairingCodeIn, request: Request, auth: AuthContext = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    settings = settings_of(request)
+    row, code = await create_pairing(db, settings, body.name, body.device_type, auth.user.id)
+    await audit.record(db, action="pairing_code_created", result="success", actor_id=auth.user.id,
+                       actor_name=auth.user.username, ip=auth.ip, target=body.name, commit=False)
+    await db.commit()
+    return ok({
+        "id": row.id,
+        "code": code,
+        "name": row.name,
+        "device_type": row.device_type,
+        "expires_at": iso(row.expires_at),
+        "server_url": settings.agent_api_url,
+        "install": install_commands(settings.agent_api_url, code),
+    }, status_code=201)
+
+
+# --- Devices ---
+
+
+@router.get("/devices")
+async def list_devices(request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    devices = (await db.scalars(select(Device).order_by(Device.name))).all()
+    counts = await alert_counts(db)
+    return page([svc.to_public(request.app, d, counts.get(d.id, 0)) for d in devices])
+
+
+@router.get("/devices/{device_id}")
+async def device_detail(
+    device_id: str, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    device = await get_device(db, device_id)
+    counts = await alert_counts(db)
+    return ok(svc.to_public(request.app, device, counts.get(device.id, 0), detail=True))
+
+
+class DevicePatch(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=64)
+    device_type: str | None = Field(default=None, pattern="^(server|desktop|notebook|rig)$")
+    tags: list[str] | None = Field(default=None, max_length=16)
+    baseline_watts: float | None = Field(default=None, ge=0, le=5000)
+
+
+@router.patch("/devices/{device_id}")
+async def update_device(
+    device_id: str, body: DevicePatch, request: Request, auth: AuthContext = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    import re
+
+    device = await get_device(db, device_id)
+    changes: dict[str, Any] = {}
+    if body.tags is not None:
+        tags = sorted({t.strip().lower() for t in body.tags})
+        if any(not re.match(TAG_PATTERN, t) for t in tags):
+            raise ApiError("VALIDATION_ERROR", details=[{"field": "tags", "issue": "invalid_tag"}])
+        changes["tags"] = tags
+    for field in ("name", "device_type", "baseline_watts"):
+        value = getattr(body, field)
+        if value is not None:
+            changes[field] = value.strip() if isinstance(value, str) else value
+    for field, value in changes.items():
+        setattr(device, field, value)
+    await audit.record(db, action="device_update", result="success", actor_id=auth.user.id,
+                       actor_name=auth.user.username, device_id=device.id, target=device.name, ip=auth.ip,
+                       details=changes, commit=False)
+    await db.commit()
+    return ok(svc.to_public(request.app, device, detail=True))
+
+
+@router.delete("/devices/{device_id}")
+async def remove_device(
+    device_id: str, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    device = await get_device(db, device_id)
+    await consume_step_up(request, db, auth, "remove_device", device.id)
+    await request.app.state.hub.disconnect(device.id)
+    name = device.name
+    await db.delete(device)
+    await audit.record(db, action="device_remove", result="success", actor_id=auth.user.id,
+                       actor_name=auth.user.username, device_id=device_id, target=name, ip=auth.ip, commit=False)
+    await db.commit()
+    return ok({"id": device_id, "removed": True})
+
+
+# --- Actions and commands ---
+
+
+class ActionIn(BaseModel):
+    action: str = Field(max_length=40)
+    params: dict[str, Any] = Field(default_factory=dict)
+
+
+@router.post("/devices/{device_id}/actions")
+async def request_action(
+    device_id: str, body: ActionIn, request: Request, auth: AuthContext = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if body.action not in KNOWN_ACTIONS:
+        raise ApiError("VALIDATION_ERROR", details=[{"field": "action", "issue": "unknown_action"}])
+    device = await get_device(db, device_id)
+    await consume_step_up(request, db, auth, body.action, device.id)
+    try:
+        params = svc.validate_action(device, body.action, body.params)
+        if not svc.is_online(request.app, device):
+            raise ApiError("CONFLICT", "Device is offline")
+    except ApiError as err:
+        await audit.record(db, action=f"action_{body.action}", result="denied", actor_id=auth.user.id,
+                           actor_name=auth.user.username, device_id=device.id, target=device.name, ip=auth.ip,
+                           details={"reason": err.message, "params": body.params})
+        raise
+    cmd = await svc.dispatch(request.app, db, device, body.action, params, user_id=auth.user.id,
+                             user_name=auth.user.username, ip=auth.ip)
+    return ok(svc.command_public(cmd), status_code=202)
+
+
+class FleetReduceIn(BaseModel):
+    percent: int = Field(ge=50, le=100)
+
+
+@router.post("/actions/reduce-all-gpus")
+async def fleet_reduce_gpus(
+    body: FleetReduceIn, request: Request, auth: AuthContext = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Peak-demand helper: reduce every GPU on every online device that allows it."""
+    await consume_step_up(request, db, auth, "reduce_all_gpus", "fleet")
+    batch_id = new_id("bat")
+    results = []
+    for device in (await db.scalars(select(Device).order_by(Device.name))).all():
+        allowed = "reduce_all_gpus" in ((device.capabilities or {}).get("actions") or [])
+        has_gpus = bool((device.last_metrics or {}).get("gpus"))
+        if not (allowed and has_gpus and svc.is_online(request.app, device)):
+            continue
+        cmd = await svc.dispatch(request.app, db, device, "reduce_all_gpus", {"percent": body.percent},
+                                 user_id=auth.user.id, user_name=auth.user.username, ip=auth.ip, batch_id=batch_id)
+        results.append(svc.command_public(cmd))
+    return ok({"batch_id": batch_id, "commands": results}, status_code=202)
+
+
+@router.post("/devices/{device_id}/refresh-report")
+async def refresh_report(
+    device_id: str, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    device = await get_device(db, device_id)
+    sent = await request.app.state.hub.send(device.id, {"type": "request_report"})
+    if not sent:
+        raise ApiError("CONFLICT", "Device is offline")
+    return ok({"requested": True}, status_code=202)
+
+
+@router.get("/devices/{device_id}/commands")
+async def device_commands(
+    device_id: str, limit: int = Query(default=20, ge=1, le=100), auth: AuthContext = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await get_device(db, device_id)
+    rows = (
+        await db.scalars(
+            select(Command).where(Command.device_id == device_id).order_by(Command.created_at.desc()).limit(limit)
+        )
+    ).all()
+    return page([svc.command_public(c) for c in rows])
+
+
+@router.get("/commands/{command_id}")
+async def command_detail(command_id: str, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    cmd = await db.get(Command, command_id)
+    if cmd is None:
+        raise ApiError("RESOURCE_NOT_FOUND")
+    return ok(svc.command_public(cmd))
+
+
+# --- History ---
+
+
+@router.get("/devices/{device_id}/history")
+async def history(
+    device_id: str,
+    request: Request,
+    metric: str = Query(max_length=32),
+    range: str = Query(default="24h", max_length=4),  # noqa: A002 - public query name
+    auth: AuthContext = Depends(require_user),
+    db: AsyncSession = Depends(get_db),
+):
+    await get_device(db, device_id)
+    return ok(await device_history(request.app.state.prom, device_id, metric, range))
+
+
+__all__ = ["router", "create_pairing", "normalize_pairing_code", "DEVICE_TYPES"]

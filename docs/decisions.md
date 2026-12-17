@@ -76,3 +76,25 @@ Redis needed; a restart only resets the counters.
 Session cookie is httpOnly, Secure, SameSite=Strict. A second, readable cookie holds an HMAC of the session
 token that the web app must echo in `X-CSRF-Token` on every unsafe request, and any request with a foreign
 `Origin` is refused. Reason: defence in depth; SameSite alone does not cover every browser and proxy setup.
+
+## D-15 Remote write encoded by hand
+The API encodes Prometheus `WriteRequest` protobuf messages itself (four small messages) and compresses them
+with snappy (`cramjam`). Reason: no protobuf toolchain or generated code; verified against the real
+Prometheus and with a decoder in the tests.
+
+## D-16 Signed bytes are the transmitted bytes
+Commands travel as base64url JSON plus an Ed25519 signature over those exact bytes. Reason: the Go agent
+and the Python API never need identical JSON canonicalisation.
+
+## D-17 Online state
+An agent device is online while its WebSocket is connected and it sent something in the last 45 seconds.
+The API writes `teraops_device_up` every 15 seconds for every device, so "offline for 2 minutes" is a plain
+Prometheus rule, even though remote-written series never go stale on their own.
+
+## D-18 Default baseline watts per device type
+Server 60 W, desktop 50 W, notebook 15 W, rig 40 W, editable per device. Reason: covers motherboard, fans,
+disks and PSU losses that GPU and RAPL readings miss; better than zero for a first estimate.
+
+## D-19 Commands without a result
+A sent command with no result after 30 minutes is marked `no_result` (security updates can take a while).
+The 120-second expiry only limits when the agent may start a command.

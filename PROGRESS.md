@@ -8,7 +8,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 1 | Skeleton and docs | done |
 | 2 | Infrastructure | done |
 | 3 | API core | done |
-| 4 | Devices and agent protocol | pending |
+| 4 | Devices and agent protocol | done |
 | 5 | Go agent | pending |
 | 6 | Web PWA | pending |
 | 7 | Alerts | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 4: devices, pairing, agent WebSocket hub, signed commands, metrics ingestion, history queries.
+Block 5: Go agent (metrics, nvidia-smi, updates, allowlist, actions with dry-run, cross-compile).
 
 ## Known issues
 

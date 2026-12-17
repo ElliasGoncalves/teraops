@@ -69,3 +69,59 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/audit` | Newest first; filters `device_id`, `action`; `limit`, `cursor` |
+
+### Devices
+
+| Method | Path | Step-up | Purpose |
+|---|---|---|---|
+| POST | `/v1/devices/pairing-codes` | | Create a pairing code (15 minutes, single use) with install commands |
+| GET | `/v1/devices` | | Device cards: online, summary, updates, active alerts |
+| GET | `/v1/devices/{id}` | | Detail: latest metrics, capabilities, inventory, updates |
+| PATCH | `/v1/devices/{id}` | | Rename, type, tags, baseline watts |
+| DELETE | `/v1/devices/{id}` | `remove_device` | Remove the device and disconnect its agent |
+| POST | `/v1/devices/{id}/actions` | the action | Request an allowlisted action |
+| POST | `/v1/actions/reduce-all-gpus` | `reduce_all_gpus`, target `fleet` | Reduce every GPU on every device that allows it |
+| POST | `/v1/devices/{id}/refresh-report` | | Ask the agent for a fresh inventory/update report |
+| GET | `/v1/devices/{id}/commands` | | Recent commands for the device |
+| GET | `/v1/commands/{id}` | | One command and its result |
+| GET | `/v1/devices/{id}/history?metric=&range=` | | History from Prometheus |
+
+Actions and parameters:
+
+| Action | Params | Checks |
+|---|---|---|
+| `shutdown`, `reboot` | none | device allows it |
+| `restart_service` | `name` | name in the device's configured services |
+| `set_power_limit` | `gpu_uuid`, `watts` | GPU known; watts within the card's min/max |
+| `reduce_all_gpus` | `percent` (50-100 of the default limit) | device has GPUs |
+| `apply_security_updates` | none | device allows it (Linux only) |
+
+History metrics: `cpu`, `cpu_temperature`, `memory`, `disk`, `network_rx`, `network_tx`, `gpu_temperature`,
+`gpu_power`, `gpu_utilization`, `gpu_vram`, `power`, `hashrate`. Ranges: `1h`, `24h`, `7d`, `30d`. Each
+metric maps to a fixed PromQL template; the browser never sends PromQL.
+
+## Agent protocol
+
+1. **Pairing**: `POST /v1/agent/pair` with `{code, hostname, os, agent_version}` returns `device_id`,
+   `device_token` (shown once, stored hashed), `server_public_key` (Ed25519, base64url; the agent pins it),
+   `ws_path`, and the metrics/report intervals.
+2. **Channel**: the agent opens `GET /v1/agent/ws` with `Authorization: Bearer <device_token>`. A bad token
+   closes with code 4401; a second connection for the same device replaces the first (4409); removing the
+   device closes it (4403). Messages over 512 KiB close the socket (1009).
+3. **Agent to server** (JSON text frames):
+   - `{"type": "hello", "agent_version", "os", "hostname", "capabilities": {"actions": [...], "services":
+     [{"name", "kind"}], "dry_run": true}}` on every connect. The server only offers actions listed here.
+   - `{"type": "metrics", "data": {cpu, memory, disks, network, gpus, services, uptime_seconds}}` every 15 s.
+   - `{"type": "report", "data": {"inventory": {...}, "updates": {"source", "items": [{name, category,
+     description, version, held}], "error", "reboot_required"}}}` every 6 h and on request.
+   - `{"type": "result", "command_id", "status": "succeeded"|"failed"|"rejected", "dry_run", "message",
+     "details"}` after each command.
+   - `{"type": "ping"}` keep-alive.
+4. **Server to agent**:
+   - `{"type": "welcome", "device_id", "server_time"}`
+   - `{"type": "command", "payload": <base64url JSON>, "signature": <base64url Ed25519>}` where the JSON is
+     `{"v": 1, "id", "device_id", "action", "params", "nonce", "issued_at", "expires_at"}`. The signature
+     covers the exact payload bytes. The agent rejects bad signatures, another device's id, expired
+     commands, reused nonces and actions missing from its local allowlist.
+   - `{"type": "request_report"}`
+   - `{"type": "error", "message"}` for a malformed message.

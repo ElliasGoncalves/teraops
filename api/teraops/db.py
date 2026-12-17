@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from sqlalchemy import DateTime, TypeDecorator
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 
 
 class UTCDateTime(TypeDecorator):
@@ -39,8 +39,10 @@ class Base(DeclarativeBase):
 class Database:
     def __init__(self, url: str) -> None:
         kwargs: dict = {"pool_pre_ping": True}
-        if url.startswith("sqlite"):
+        if url.startswith("sqlite") and ":memory:" in url:
             kwargs = {"poolclass": StaticPool, "connect_args": {"check_same_thread": False}}
+        elif url.startswith("sqlite"):
+            kwargs = {"poolclass": NullPool, "connect_args": {"timeout": 15}}
         self.engine: AsyncEngine = create_async_engine(url, **kwargs)
         self.sessionmaker = async_sessionmaker(self.engine, expire_on_commit=False)
 

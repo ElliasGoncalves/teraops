@@ -11,7 +11,12 @@ from fastapi import FastAPI, Request
 from . import envelope
 from .config import VERSION, Settings, get_settings
 from .db import Database
-from .routers import audit_log, auth, health, setup, test_helpers
+from .routers import agent, audit_log, auth, devices, health, setup, test_helpers
+from .services.energy import EnergyMeter
+from .services.hub import Hub
+from .services.prom import PromClient
+from .services.remote_write import RemoteWriter
+from .services.signing import CommandSigner
 
 log = logging.getLogger("teraops")
 
@@ -47,6 +52,12 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     )
     app.state.settings = settings
     app.state.db = database
+    app.state.hub = Hub()
+    app.state.signer = CommandSigner(settings.command_signing_key)
+    app.state.writer = RemoteWriter(settings.prometheus_url)
+    app.state.prom = PromClient(settings.prometheus_url)
+    app.state.energy = EnergyMeter()
+    app.state.extra_loops = []
     envelope.install(app)
 
     @app.middleware("http")
@@ -58,7 +69,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    for module in (health, setup, auth, audit_log):
+    for module in (health, setup, auth, audit_log, devices, agent):
         app.include_router(module.router)
     if settings.test_helpers_enabled:
         log.warning("TEST_HELPERS_ENABLED=true: test helper endpoints are mounted")
