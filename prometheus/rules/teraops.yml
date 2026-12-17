@@ -1,0 +1,99 @@
+# TeraOps alert rules.
+# Thresholds come from the teraops_alert_threshold series that the API writes from the Settings screen;
+# the vector(...) fallback keeps each rule working with the default if that series is missing.
+# Every alert carries device_id; the API resolves it to the device name when storing the alert.
+groups:
+  - name: teraops-devices
+    rules:
+      - alert: DeviceOffline
+        expr: teraops_device_up{device_type!="rig"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Device offline for more than 2 minutes
+
+      - alert: GpuTemperatureHigh
+        expr: >-
+          teraops_gpu_temperature_celsius
+          > on() group_left() (max(teraops_alert_threshold{name="gpu_temp_warning"}) or vector(80))
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GPU {{ $labels.gpu_index }} at {{ $value | printf \"%.0f\" }} °C for 2 minutes"
+
+      - alert: GpuTemperatureCritical
+        expr: >-
+          teraops_gpu_temperature_celsius
+          > on() group_left() (max(teraops_alert_threshold{name="gpu_temp_critical"}) or vector(85))
+        labels:
+          severity: critical
+        annotations:
+          summary: "GPU {{ $labels.gpu_index }} at {{ $value | printf \"%.0f\" }} °C"
+
+      - alert: CpuTemperatureHigh
+        expr: >-
+          teraops_cpu_temperature_celsius
+          > on() group_left() (max(teraops_alert_threshold{name="cpu_temp_warning"}) or vector(90))
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "CPU at {{ $value | printf \"%.0f\" }} °C for 5 minutes"
+
+      - alert: DiskAlmostFull
+        expr: >-
+          teraops_disk_used_percent
+          > on() group_left() (max(teraops_alert_threshold{name="disk_used_percent"}) or vector(85))
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk {{ $labels.mount }} is {{ $value | printf \"%.0f\" }}% full"
+
+      - alert: MemoryHigh
+        expr: >-
+          teraops_memory_used_percent
+          > on() group_left() (max(teraops_alert_threshold{name="memory_used_percent"}) or vector(90))
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "RAM at {{ $value | printf \"%.0f\" }}% for 15 minutes"
+
+      - alert: ServiceDown
+        expr: teraops_service_up == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Service {{ $labels.service }} is down"
+
+      - alert: SecurityUpdatesPending
+        expr: teraops_updates_security_oldest_age_seconds > 7 * 86400
+        labels:
+          severity: info
+        annotations:
+          summary: Security updates pending for more than 7 days
+
+  - name: teraops-rigs
+    rules:
+      - alert: RigOffline
+        expr: teraops_device_up{device_type="rig"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Mining rig offline for more than 5 minutes
+
+      - alert: RigHashrateDrop
+        expr: >-
+          teraops_rig_hashrate_hs
+          < on(device_id) (0.8 * avg_over_time(teraops_rig_hashrate_hs[1h]))
+          and on(device_id) avg_over_time(teraops_rig_hashrate_hs[1h]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Rig hashrate more than 20% below its 1 hour average

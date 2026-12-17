@@ -26,3 +26,21 @@ agent to pair again.
 Single objects are returned as `{"data": {...}}`, lists as `{"data": [...], "next_cursor": "..."|null}`,
 errors as `{"error": {...}}`. Reason: the user asked for a consistent envelope for data and errors, and lists
 already use `data` in the ClassOne convention.
+
+## D-05 Alert thresholds as Prometheus series
+Rules compare against `teraops_alert_threshold{name=...}` series that the API writes from the Settings
+screen, with a `vector(default)` fallback. Reason: thresholds become editable in the UI without rewriting
+rule files or reloading Prometheus, and rules still work if the API is down.
+
+## D-06 Metrics carry `device_id`, not the device name
+Every series is labelled with the stable `device_id`; names are resolved by the API. Reason: renaming a
+device must not split its history.
+
+## D-07 Alertmanager webhook token through a tmpfs file
+Alertmanager has no environment substitution in its config, so its entrypoint writes
+`ALERTMANAGER_WEBHOOK_TOKEN` to a tmpfs file read by `credentials_file`. Reason: the token stays out of
+tracked files and off disk.
+
+## D-08 Critical GPU temperature fires without a `for` delay
+`GpuTemperatureCritical` (> 85 °C) fires on the first evaluation; the 80 °C warning needs 2 minutes.
+Reason: at 85 °C the user should know immediately; warnings tolerate short spikes.

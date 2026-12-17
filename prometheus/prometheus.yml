@@ -1,0 +1,23 @@
+# Prometheus for TeraOps. Device samples arrive through remote_write from the API; there are no device
+# scrape targets. Rules live in prometheus/rules.
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+storage:
+  tsdb:
+    # Tolerate small clock skews between agents and the API.
+    out_of_order_time_window: 10m
+
+rule_files:
+  - /etc/prometheus/rules/*.yml
+
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["alertmanager:9093"]
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: ["localhost:9090"]

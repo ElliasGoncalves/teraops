@@ -1,0 +1,29 @@
+# Alertmanager for TeraOps: every alert goes to the API webhook, which stores it and sends Web Push.
+# The bearer token file is written at container start from ALERTMANAGER_WEBHOOK_TOKEN.
+route:
+  receiver: teraops-api
+  group_by: [alertname, device_id]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+
+receivers:
+  - name: teraops-api
+    webhook_configs:
+      - url: http://api:8000/v1/alerts/webhook
+        send_resolved: true
+        max_alerts: 50
+        http_config:
+          authorization:
+            type: Bearer
+            credentials_file: /run/teraops/webhook_token
+
+inhibit_rules:
+  # A critical GPU temperature alert silences the warning for the same GPU.
+  - source_matchers: [alertname = GpuTemperatureCritical]
+    target_matchers: [alertname = GpuTemperatureHigh]
+    equal: [device_id, gpu_uuid]
+  # An offline device silences its other alerts.
+  - source_matchers: [alertname =~ "DeviceOffline|RigOffline"]
+    target_matchers: [alertname !~ "DeviceOffline|RigOffline"]
+    equal: [device_id]

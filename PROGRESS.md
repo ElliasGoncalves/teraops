@@ -6,7 +6,7 @@ Status of the TeraOps build, block by block. Update after every block.
 |---|---|---|
 | 0 | Preflight | done |
 | 1 | Skeleton and docs | done |
-| 2 | Infrastructure | pending |
+| 2 | Infrastructure | done |
 | 3 | API core | pending |
 | 4 | Devices and agent protocol | pending |
 | 5 | Go agent | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 2: docker-compose infrastructure (postgres, prometheus, alertmanager, grafana profile).
+Block 3: API core (FastAPI app, models, migrations, auth with TOTP, setup, sessions, step-up, audit).
 
 ## Known issues
 
