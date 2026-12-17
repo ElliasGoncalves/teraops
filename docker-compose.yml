@@ -109,6 +109,17 @@ services:
       prometheus:
         condition: service_healthy
 
+  web:
+    build: ./web
+    image: teraops-web:0.1.0
+    <<: [*restart, *logging]
+    ports:
+      - "127.0.0.1:${TERAOPS_WEB_PORT:-7950}:8080"
+    networks: [internal]
+    depends_on:
+      api:
+        condition: service_healthy
+
   grafana:
     image: grafana/grafana:11.4.0
     profiles: [grafana]

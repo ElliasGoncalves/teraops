@@ -412,3 +412,15 @@ def test_messages_are_size_limited(env):
         with pytest.raises(WebSocketDisconnect) as info:
             ws.receive_json()
         assert info.value.code == 1009
+
+
+def test_pairing_code_status_reports_use(env):
+    r = env.tc.post("/v1/devices/pairing-codes", json={"name": "rig-x", "device_type": "server"}, headers=env.csrf)
+    created = r.json()["data"]
+    r = env.tc.get(f"/v1/devices/pairing-codes/{created['id']}")
+    assert r.status_code == 200 and r.json()["data"]["used_at"] is None
+    paired = env.tc.post("/v1/agent/pair", json={"code": created["code"], "os": "linux"}).json()["data"]
+    data = env.tc.get(f"/v1/devices/pairing-codes/{created['id']}").json()["data"]
+    assert data["used_at"] and data["device_id"] == paired["device_id"]
+    assert "code" not in data
+    assert env.tc.get("/v1/devices/pairing-codes/pair_missing").status_code == 404

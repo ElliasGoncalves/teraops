@@ -113,6 +113,17 @@ async def create_pairing_code(
     }, status_code=201)
 
 
+@router.get("/devices/pairing-codes/{pairing_id}")
+async def pairing_code_status(
+    pairing_id: str, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    row = await db.get(PairingCode, pairing_id)
+    if row is None:
+        raise ApiError("RESOURCE_NOT_FOUND")
+    return ok({"id": row.id, "name": row.name, "expires_at": iso(row.expires_at), "used_at": iso(row.used_at),
+               "device_id": row.device_id})
+
+
 # --- Devices ---
 
 

@@ -10,7 +10,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 3 | API core | done |
 | 4 | Devices and agent protocol | done |
 | 5 | Go agent | done |
-| 6 | Web PWA | pending |
+| 6 | Web PWA | done |
 | 7 | Alerts | pending |
 | 8 | Energy | pending |
 | 9 | HiveOS | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 6: web PWA (React + Vite + TypeScript), all screens, manifest, service worker, Web Push.
+Block 7: alerts (Alertmanager webhook, stored alerts, Web Push, alert list API).
 
 ## Known issues
 

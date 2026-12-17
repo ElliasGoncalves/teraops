@@ -38,3 +38,4 @@ agent/state/
 .idea/
 .DS_Store
 Thumbs.db
+*.tsbuildinfo

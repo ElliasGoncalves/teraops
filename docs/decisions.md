@@ -125,3 +125,17 @@ never silently enable the most destructive actions.
 The result is sent, the agent waits 2 seconds, then runs the OS command. A pre-stop step that fails or times
 out is recorded in the result and the next step runs. Reason: the user must see the outcome, and a hung
 `docker compose stop` must not prevent a requested shutdown.
+
+## D-26 React + Vite PWA with a hand-written SVG chart
+The web app uses React, React Router and Vite, plus one small QR library. Charts are a custom SVG line
+chart instead of a charting library. Reason: a small bundle on phones, no runtime dependencies to patch, and
+the chart only needs lines, a crosshair tooltip, a legend and a table view.
+
+## D-27 nginx serves the PWA and proxies the API on the same origin
+The web container serves static files and proxies `/v1/` (including the agent WebSocket) to the API. The
+browser talks to one origin, so cookies stay `SameSite=Strict` and the CSP can be `'self'` only, with no
+inline scripts or styles. nginx overwrites `X-Forwarded-For` with the connecting address, so a client cannot
+inject its own.
+
+## D-28 Web tests run inside the image build
+`npm run test` runs before `npm run build` in the web Dockerfile, so a broken UI cannot produce an image.
