@@ -1,0 +1,40 @@
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Build outputs
+dist/
+build/
+web/dist/
+*.exe
+coverage/
+htmlcov/
+.coverage
+
+# Dependencies and virtual environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Data volumes and runtime state
+data/
+.runtime/
+*.db
+*.sqlite
+agent/agent.yaml
+agent/state/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
