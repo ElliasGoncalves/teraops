@@ -14,3 +14,15 @@ ISO 8601 UTC timestamps with `Z`, typed id prefixes, `limit`/`cursor`/`next_curs
 `Retry-After`) without copying any of its files, because that standard is proprietary and this repository is
 MIT. TeraOps does not claim a conformance level: its browser authentication is cookie sessions, not bearer
 keys with scopes. Details in `docs/api.md`.
+
+## D-03 Secrets are generated as random bytes only
+`scripts/gen-secrets` only needs a CSPRNG: the Ed25519 command key is a 32-byte seed and the VAPID key is a
+32-byte P-256 scalar (first byte below 0xFF, so it is always below the group order). The API derives both
+public keys at start-up. Reason: the generator works in plain PowerShell 5.1 and Bash without OpenSSL,
+Python or Docker. Existing values are never overwritten, because rotating the command key forces every
+agent to pair again.
+
+## D-04 Success envelope
+Single objects are returned as `{"data": {...}}`, lists as `{"data": [...], "next_cursor": "..."|null}`,
+errors as `{"error": {...}}`. Reason: the user asked for a consistent envelope for data and errors, and lists
+already use `data` in the ClassOne convention.

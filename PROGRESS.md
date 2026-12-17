@@ -5,7 +5,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | Block | Title | Status |
 |---|---|---|
 | 0 | Preflight | done |
-| 1 | Skeleton and docs | pending |
+| 1 | Skeleton and docs | done |
 | 2 | Infrastructure | pending |
 | 3 | API core | pending |
 | 4 | Devices and agent protocol | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 1: skeleton, README, LICENSE, `.env.example`, `scripts/gen-secrets`.
+Block 2: docker-compose infrastructure (postgres, prometheus, alertmanager, grafana profile).
 
 ## Known issues
 
