@@ -98,3 +98,30 @@ disks and PSU losses that GPU and RAPL readings miss; better than zero for a fir
 ## D-19 Commands without a result
 A sent command with no result after 30 minutes is marked `no_result` (security updates can take a while).
 The 120-second expiry only limits when the agent may start a command.
+
+## D-20 Go 1.26 and current dependencies
+The agent uses gopsutil v4.26 and coder/websocket v1.8.16, which require Go 1.26, so the build image is
+`golang:1.26.4-bookworm`. Reason: current, maintained libraries; the toolchain only exists in the container.
+
+## D-21 Windows Update through PowerShell COM
+The agent searches Windows Update with a fixed PowerShell script that uses the Windows Update Agent COM API
+(`Microsoft.Update.Session`, search only). Reason: no CGO or COM bindings in Go; the script never creates an
+installer or downloader (a unit test checks this).
+
+## D-22 apt checks use cached package lists
+Reports read `apt list --upgradable` without running `apt-get update`. Reason: the check stays read-only and
+works without network; Ubuntu refreshes the lists daily. Applying security updates refreshes them first.
+
+## D-23 No CPU temperature on Windows
+Windows only exposes CPU temperature through admin-only ACPI thermal zones that often report a fixed value.
+Reason: no value is better than a wrong one; GPU temperatures still come from nvidia-smi.
+
+## D-24 Example agent config enables only GPU and service actions
+The example `agent.yaml` has `dry_run: true`, enables power limits and service restarts, and keeps shutdown,
+reboot and updates off. `pair` creates a config with every action off. Reason: turning dry-run off should
+never silently enable the most destructive actions.
+
+## D-25 Shutdown reports before acting; failed pre-stop steps do not block it
+The result is sent, the agent waits 2 seconds, then runs the OS command. A pre-stop step that fails or times
+out is recorded in the result and the next step runs. Reason: the user must see the outcome, and a hung
+`docker compose stop` must not prevent a requested shutdown.

@@ -1,0 +1,26 @@
+# systemd unit for the TeraOps agent (Linux). Install:
+#   sudo install -m 0644 teraops-agent.service /etc/systemd/system/teraops-agent.service
+#   sudo systemctl daemon-reload && sudo systemctl enable --now teraops-agent
+[Unit]
+Description=TeraOps agent
+Documentation=https://github.com/<OWNER>/teraops/blob/main/docs/agent.md
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/teraops-agent run --config /etc/teraops/agent.yaml
+Restart=always
+RestartSec=10
+# Root is needed for RAPL power counters, nvidia-smi power limits, apt and shutdown.
+User=root
+NoNewPrivileges=true
+ProtectHome=read-only
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target

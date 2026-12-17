@@ -1,0 +1,56 @@
+# TeraOps agent configuration (example).
+# The server can only request actions enabled here. Keep dry_run: true until you have checked the
+# "would run" entries in the TeraOps audit log for this device.
+
+# TeraOps API address (use HTTPS when it is not on the local network).
+server: http://<SERVER_HOST>:7951
+
+# Pairing state (device id, token, pinned server key). Defaults to state.json next to this file.
+# state_file: /var/lib/teraops/state.json
+
+# When true, actions are logged as "would run" and nothing is executed.
+dry_run: true
+
+metrics_interval: 15s
+report_interval: 6h
+
+# Allowlist. Anything not set to true is refused by the agent.
+actions:
+  set_power_limit: true          # GPU power limit, validated against the card's min/max
+  reduce_all_gpus: true          # set every GPU to a percent of its default limit
+  restart_service: true          # only the services listed below
+  shutdown: false                # runs pre_stop first; the machine cannot be powered on remotely
+  reboot: false
+  apply_security_updates: false  # Linux only; security packages only, never held or protected ones
+
+# Services and containers that may be restarted (and are reported as up/down).
+# kind: systemd (unit), docker (container) or windows (service name).
+services:
+  - name: ollama
+    kind: docker
+    target: ollama
+  # - name: web
+  #   kind: systemd
+  #   target: nginx.service
+
+# Steps run before shutdown or reboot, in order. A failed or timed-out step does not block the next.
+pre_stop:
+  - name: stop AI stack
+    command: ["docker", "compose", "-f", "/opt/ai/docker-compose.yml", "stop"]
+    timeout: 2m
+
+updates:
+  # Never upgraded by TeraOps, on top of apt holds (kernel and NVIDIA driver stack).
+  never_upgrade:
+    - "linux-image-*"
+    - "linux-headers-*"
+    - "linux-modules-*"
+    - "linux-generic*"
+    - "linux-signed-*"
+    - "nvidia-*"
+    - "libnvidia-*"
+    - "xserver-xorg-video-nvidia*"
+    - "cuda-*"
+
+# nvidia-smi path if it is not on PATH.
+nvidia_smi: nvidia-smi

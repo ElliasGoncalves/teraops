@@ -9,7 +9,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 2 | Infrastructure | done |
 | 3 | API core | done |
 | 4 | Devices and agent protocol | done |
-| 5 | Go agent | pending |
+| 5 | Go agent | done |
 | 6 | Web PWA | pending |
 | 7 | Alerts | pending |
 | 8 | Energy | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 5: Go agent (metrics, nvidia-smi, updates, allowlist, actions with dry-run, cross-compile).
+Block 6: web PWA (React + Vite + TypeScript), all screens, manifest, service worker, Web Push.
 
 ## Known issues
 
