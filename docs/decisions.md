@@ -156,3 +156,14 @@ midnight; the error is at most one interval per day.
 ## D-32 Smart plug is a mock until a driver is chosen
 `power_source = smart_plug` uses `power_source_config.mock_watts` (or falls back to the estimate). Reason: the
 interface and UI exist now; a real Shelly/Tasmota driver is on the roadmap and needs no API change.
+
+## D-33 HiveOS is read-only and polled every 60 seconds
+TeraOps only calls `GET /farms/{farm}/workers` on the HiveOS API v2. Rigs get no remote actions from TeraOps
+(HiveOS remains the place to manage them). Reason: the user asked for read-only rig stats, and one request per
+minute stays far below API limits. HiveOS reports hashrates in kH/s; TeraOps stores H/s.
+
+## D-34 Mock rigs only with the simulator
+Without `HIVEOS_API_TOKEN` and `HIVEOS_FARM_ID`, HiveOS is disabled, unless `SIMULATOR_ENABLED=true`, in which
+case two mock rigs (`rig-1`, `rig-2`) are created and flagged simulated. Reason: a production install never shows
+fake rigs, while the dev stack exercises the whole rig path. Rig power is the GPU power reported by HiveOS plus
+the rig baseline (40 W).

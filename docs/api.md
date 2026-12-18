@@ -132,6 +132,13 @@ integrated with the trapezoid rule; gaps longer than 60 s count as 60 s, so an o
 accumulate energy. Days are local days in the configured timezone. The projection is month kWh / elapsed days ×
 days in month. The rate is supply + delivery when both are set, otherwise the effective rate (default 0.252 USD).
 
+### HiveOS
+
+There are no HiveOS endpoints: the API polls HiveOS in the background and each rig appears as a device with
+`source = "hiveos"`, `device_type = "rig"` and `last_metrics.rig = {online, hashrate_hs, algo, miner}`. Its
+status is in `GET /v1/settings` under `hiveos` (`mode`: `live`, `mock` or `disabled`, `last_poll_at`,
+`last_error`, `rigs`). A rig is online while HiveOS reports it online and the last poll is under 3 minutes old.
+
 ## Agent protocol
 
 1. **Pairing**: `POST /v1/agent/pair` with `{code, hostname, os, agent_version}` returns `device_id`,

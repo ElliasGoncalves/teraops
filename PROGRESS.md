@@ -13,7 +13,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 6 | Web PWA | done |
 | 7 | Alerts | done |
 | 8 | Energy | done |
-| 9 | HiveOS | pending |
+| 9 | HiveOS | done |
 | 10 | Simulator and end-to-end | pending |
 | 11 | Hardening and docs | pending |
 | 12 | Final report | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 9: HiveOS (v2 client, mock fallback, rig devices, poll loop, rig metrics).
+Block 10: simulator container, remove-simulated (CLI + API), smoke test, real Windows agent in dry-run.
 
 ## Known issues
 

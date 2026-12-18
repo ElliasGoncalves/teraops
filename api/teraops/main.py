@@ -13,6 +13,7 @@ from .config import VERSION, Settings, get_settings
 from .db import Database
 from .routers import agent, alerts, audit_log, auth, devices, energy, health, setup, test_helpers
 from .routers import settings as settings_router
+from .services import hiveos
 from .services.energy import EnergyMeter
 from .services.hub import Hub
 from .services.prom import PromClient
@@ -61,6 +62,9 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
     app.state.energy = EnergyMeter()
     app.state.push = PushSender(settings.vapid_private_key, settings.vapid_subject)
     app.state.extra_loops = []
+    app.state.hiveos = hiveos.HivePoller.from_settings(settings)
+    if app.state.hiveos.mode != "disabled":
+        app.state.extra_loops.append(hiveos.run)
     envelope.install(app)
 
     @app.middleware("http")
