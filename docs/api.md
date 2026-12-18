@@ -103,6 +103,11 @@ Actions and parameters:
 | `reduce_all_gpus` | `percent` (50-100 of the default limit) | device has GPUs |
 | `apply_security_updates` | none | device allows it (Linux only) |
 
+Pending update items (device detail `updates.items`): `name`, `category` (`security`, `driver`, `feature`,
+`other`), `description` (the package's one-line description on Linux, the update title on Windows), `version`
+(candidate), `current_version` (installed, Linux), `source` (repository pocket such as `noble-security`, or the
+Windows Update category), `held`, `first_seen`.
+
 Power limits set by `set_power_limit` and `reduce_all_gpus` last until the next reboot (decision D-40).
 
 Command statuses: `pending` (stored), `sent` (delivered to the agent), then one final state: `dry_run` (the

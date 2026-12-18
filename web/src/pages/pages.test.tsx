@@ -172,3 +172,33 @@ describe("api client", () => {
     expect((calls[0].init.headers as Record<string, string>)["X-CSRF-Token"]).toBe("abc");
   });
 });
+
+describe("Pending updates", () => {
+  it("shows the package description, the version change and the source separately", async () => {
+    const d = device({
+      metrics: { gpus: [], power_w: 100 },
+      capabilities: { actions: [], services: [], dry_run: true },
+      updates: { counts: { security: 1, other: 1 }, total: 2, checked_at: "2026-12-18T05:00:00Z", source: "apt", items: [
+        { name: "openssl", category: "security", description: "Secure Sockets Layer toolkit - cryptographic utility",
+          version: "3.0.13-0ubuntu3.5", current_version: "3.0.13-0ubuntu3.4", source: "noble-security", held: false, first_seen: "2026-12-17T05:00:00Z" },
+        { name: "KB5070001", category: "other", description: "2026-12 Cumulative Update for Windows 11", version: "",
+          source: "Security Updates", held: false },
+      ] },
+    });
+    mockFetch({
+      "GET /v1/devices/dev_00000000000000000001": { body: { data: d } },
+      "GET /v1/devices/dev_00000000000000000001/commands": { body: { data: [] } },
+      "GET /v1/devices/dev_00000000000000000001/history": { body: { data: { metric: "cpu", range: "24h", step: 300, unit: "percent", series: [] } } },
+    });
+    renderWithRouter(<Routes><Route path="/devices/:id" element={<DeviceDetail />} /></Routes>, "/devices/dev_00000000000000000001");
+    expect(await screen.findByRole("columnheader", { name: "Source" })).toBeInTheDocument();
+    const row = screen.getByText("openssl").closest("tr")!;
+    expect(row).toHaveTextContent("Secure Sockets Layer toolkit - cryptographic utility");
+    expect(row).toHaveTextContent("3.0.13-0ubuntu3.4 → 3.0.13-0ubuntu3.5");
+    expect(row.querySelectorAll("td")[3]).toHaveTextContent("noble-security");
+    expect(row.querySelectorAll("td")[2]).not.toHaveTextContent("noble-security");
+    const win = screen.getByText("KB5070001").closest("tr")!;
+    expect(win).toHaveTextContent("2026-12 Cumulative Update for Windows 11");
+    expect(win.querySelectorAll("td")[3]).toHaveTextContent("Security Updates");
+  });
+});

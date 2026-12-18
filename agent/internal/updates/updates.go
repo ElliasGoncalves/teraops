@@ -4,7 +4,6 @@ package updates
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"os"
 	"path"
 	"regexp"
@@ -17,11 +16,16 @@ import (
 
 // Item is one pending update.
 type Item struct {
-	Name        string `json:"name"`
-	Category    string `json:"category"` // security, driver, feature, other
-	Description string `json:"description"`
-	Version     string `json:"version"`
-	Held        bool   `json:"held"` // on hold or protected: never installed by TeraOps
+	Name     string `json:"name"`
+	Category string `json:"category"` // security, driver, feature, other
+	// Description is human text: the first line of the package description (Linux) or the update title (Windows).
+	Description    string `json:"description"`
+	Version        string `json:"version"`         // candidate version (Linux), empty on Windows
+	CurrentVersion string `json:"current_version"` // installed version (Linux)
+	// Source is where the update comes from: the repository pocket ("noble-security") or the Windows Update
+	// category ("Security Updates").
+	Source string `json:"source"`
+	Held   bool   `json:"held"` // on hold or protected: never installed by TeraOps
 }
 
 // Report is the result of a check.
@@ -73,6 +77,7 @@ func (c *Checker) checkApt(ctx context.Context) Report {
 	}
 	holds := c.holds(ctx)
 	rep.Items = ParseAptList(res.Stdout, holds, c.NeverUpgrade)
+	c.describeApt(ctx, rep.Items)
 	flag := c.RebootFlag
 	if flag == "" {
 		flag = "/var/run/reboot-required"
@@ -97,6 +102,53 @@ func (c *Checker) holds(ctx context.Context) map[string]bool {
 	return out
 }
 
+// aptShowBatch keeps each apt-cache command line short.
+const aptShowBatch = 100
+
+// describeApt fills each item's Description with the first line of the package description, read from the local
+// package cache (`apt-cache show`, no network). Missing descriptions stay empty.
+func (c *Checker) describeApt(ctx context.Context, items []Item) {
+	for start := 0; start < len(items); start += aptShowBatch {
+		end := start + aptShowBatch
+		if end > len(items) {
+			end = len(items)
+		}
+		args := []string{"show", "--no-all-versions"}
+		for _, it := range items[start:end] {
+			args = append(args, it.Name)
+		}
+		// apt-cache exits non-zero if one name is unknown but still prints the others.
+		res, _ := c.Runner.Run(ctx, []string{"LC_ALL=C"}, "apt-cache", args...)
+		summaries := ParseAptCacheShow(res.Stdout)
+		for i := start; i < end; i++ {
+			if s, ok := summaries[items[i].Name]; ok {
+				items[i].Description = truncate(s, 380)
+			}
+		}
+	}
+}
+
+// ParseAptCacheShow maps package name to the first line of its description from `apt-cache show` output.
+func ParseAptCacheShow(output string) map[string]string {
+	out := map[string]string{}
+	pkg := ""
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimRight(line, "\r")
+		switch {
+		case line == "":
+			pkg = ""
+		case strings.HasPrefix(line, "Package: "):
+			pkg = strings.TrimSpace(strings.TrimPrefix(line, "Package: "))
+		case pkg != "" && (strings.HasPrefix(line, "Description: ") || strings.HasPrefix(line, "Description-en: ")):
+			text := strings.TrimSpace(line[strings.Index(line, ":")+1:])
+			if _, seen := out[pkg]; !seen && text != "" {
+				out[pkg] = text
+			}
+		}
+	}
+	return out
+}
+
 // ParseAptList parses `apt list --upgradable` output.
 func ParseAptList(output string, holds map[string]bool, never []string) []Item {
 	items := []Item{}
@@ -116,13 +168,9 @@ func ParseAptList(output string, holds map[string]bool, never []string) []Item {
 		case strings.Contains(suites, "backports"):
 			category = "feature"
 		}
-		desc := fmt.Sprintf("%s %s from %s", name, version, suites)
-		if from != "" {
-			desc = fmt.Sprintf("%s %s -> %s (%s)", name, from, version, suites)
-		}
 		items = append(items, Item{
-			Name: name, Category: category, Description: truncate(desc, 380), Version: version,
-			Held: holds[name] || Protected(name, never),
+			Name: name, Category: category, Version: truncate(version, 80), CurrentVersion: truncate(from, 80),
+			Source: truncate(suites, 64), Held: holds[name] || Protected(name, never),
 		})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
@@ -232,11 +280,14 @@ func ParseWindows(output string) ([]Item, bool, error) {
 		if len(u.KB) > 0 {
 			name = "KB" + u.KB[0]
 		}
-		desc := u.Title
-		if u.Severity != "" {
-			desc = fmt.Sprintf("%s (severity: %s)", u.Title, u.Severity)
+		source := "Windows Update"
+		if len(u.Categories) > 0 && strings.TrimSpace(u.Categories[0]) != "" {
+			source = u.Categories[0]
 		}
-		items = append(items, Item{Name: truncate(name, 190), Category: category, Description: truncate(desc, 380)})
+		items = append(items, Item{
+			Name: truncate(name, 190), Category: category, Description: truncate(u.Title, 380),
+			Source: truncate(source, 64),
+		})
 	}
 	return items, r.RebootRequired, nil
 }

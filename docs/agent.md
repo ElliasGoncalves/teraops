@@ -78,7 +78,7 @@ Service names and targets may only contain letters, digits and `. _ @ -`.
 | CPU package power | RAPL powercap counters (root) | not reported |
 | GPUs | `nvidia-smi --query-gpu` CSV, keyed by UUID | same |
 | Services up/down | `systemctl is-active`, `docker inspect` | `sc.exe query` |
-| Pending updates | `apt list --upgradable` (cached lists; security = `-security` suite), `apt-mark showhold` | Windows Update Agent search (COM, read-only, no admin needed) |
+| Pending updates | `apt list --upgradable` (cached lists; security = `-security` suite), `apt-mark showhold`, `apt-cache show --no-all-versions` for each package's one-line description (local cache, no network) | Windows Update Agent search (COM, read-only, no admin needed) |
 
 Network rates sum physical interfaces only (loopback, Docker, VPN and virtual adapters are excluded).
 Without NVIDIA drivers the GPU list is simply empty.

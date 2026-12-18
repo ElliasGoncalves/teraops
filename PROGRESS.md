@@ -19,7 +19,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 12 | Final report | done |
 | 13 | Fix-up 1: backend fixes (tariff, field errors, projection, recovery codes, sessions, setup timezone) | done |
 | 14 | Fix-up 1: GPU power limit is temporary, command results in dialogs, GPU service labels | done |
-| 15 | Fix-up 1: update descriptions and source column | todo |
+| 15 | Fix-up 1: update descriptions and source column | done |
 | 16 | Fix-up 1: web layout and charts | todo |
 | 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | todo |
 

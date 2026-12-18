@@ -239,3 +239,10 @@ After an action is sent, the dialog stays open and polls the command every secon
 "would run: <command>", "success", "failed: <message>" or "no result yet — see Audit log"; for shutdown and
 reboot "sent, machine going down" is final. Reason: "sent" alone did not say whether anything happened, and the
 dry-run text is the best check before turning dry-run off.
+
+## D-47 Update descriptions come from the local package cache
+On Linux the agent reads each pending package's one-line description with `apt-cache show --no-all-versions`
+(the candidate's cached metadata, no network) and reports installed and candidate versions and the repository
+pocket as separate fields; on Windows the description is the Windows Update title and the source its first
+category. Reason: "noble-security" in the Description column told nothing about the package, while the cache
+already holds a readable summary and reading it changes nothing on the host.

@@ -86,21 +86,34 @@ def _3070(i: int) -> SimGpu:
     return SimGpu(i, "NVIDIA GeForce RTX 3070", 110, 100, 240, 220, 8)
 
 
+def _apt(name: str, category: str, current: str, candidate: str, source: str, description: str,
+         held: bool = False) -> dict[str, Any]:
+    return {"name": name, "category": category, "version": candidate, "current_version": current, "source": source,
+            "description": description, "held": held}
+
+
+# Shaped like the agent's report: one-line package description, installed -> candidate, repository pocket.
 APT_UPDATES = [
-    {"name": "openssl", "category": "security", "version": "3.0.13-0ubuntu3.5", "description": "noble-security"},
-    {"name": "libssl3t64", "category": "security", "version": "3.0.13-0ubuntu3.5", "description": "noble-security"},
-    {"name": "sudo", "category": "security", "version": "1.9.15p5-3ubuntu5.1", "description": "noble-security"},
-    {"name": "nvidia-driver-550", "category": "driver", "version": "550.144.03", "description": "noble-updates",
-     "held": True},
-    {"name": "docker-ce", "category": "other", "version": "5:28.1.1-1", "description": "noble"},
-    {"name": "htop", "category": "other", "version": "3.3.0-4build1", "description": "noble-updates"},
+    _apt("openssl", "security", "3.0.13-0ubuntu3.4", "3.0.13-0ubuntu3.5", "noble-updates,noble-security",
+         "Secure Sockets Layer toolkit - cryptographic utility"),
+    _apt("libssl3t64", "security", "3.0.13-0ubuntu3.4", "3.0.13-0ubuntu3.5", "noble-updates,noble-security",
+         "Secure Sockets Layer toolkit - shared libraries"),
+    _apt("sudo", "security", "1.9.15p5-3ubuntu5", "1.9.15p5-3ubuntu5.1", "noble-updates,noble-security",
+         "Provide limited super user privileges to specific users"),
+    _apt("nvidia-driver-550", "driver", "550.127.05-0ubuntu1", "550.144.03-0ubuntu1", "noble-updates",
+         "NVIDIA driver metapackage", held=True),
+    _apt("docker-ce", "other", "5:28.0.4-1~ubuntu.24.04~noble", "5:28.1.1-1~ubuntu.24.04~noble", "noble",
+         "Docker: the open-source application container engine"),
+    _apt("htop", "other", "3.3.0-4build1", "3.3.0-5", "noble-updates", "interactive processes viewer"),
 ]
+# Shaped like the agent's Windows report: KB as the name, the Windows Update title, the update category.
 WIN_UPDATES = [
-    {"name": "2026-12 Cumulative Update for Windows 11", "category": "security", "version": "KB5070001",
-     "description": "Security update"},
-    {"name": "Microsoft Defender Antivirus definition update", "category": "security", "version": "KB2267602",
-     "description": "Definition update"},
-    {"name": "NVIDIA - Display - 32.0.15.7283", "category": "driver", "version": "", "description": "Driver"},
+    {"name": "KB5070001", "category": "security", "version": "", "source": "Security Updates",
+     "description": "2026-12 Cumulative Update for Windows 11 Version 25H2 for x64-based Systems (KB5070001)"},
+    {"name": "KB2267602", "category": "security", "version": "", "source": "Definition Updates",
+     "description": "Security Intelligence Update for Microsoft Defender Antivirus - KB2267602 (Version 1.441.120.0)"},
+    {"name": "NVIDIA - Display - 32.0.15.7283", "category": "driver", "version": "", "source": "Drivers",
+     "description": "NVIDIA - Display - 32.0.15.7283"},
 ]
 
 DEVICES = [

@@ -215,7 +215,7 @@ func (e *Executor) restartStep(s config.Service) Step {
 	case "windows":
 		// Target is validated in config (letters, digits, . _ @ -), so it cannot break out of the quotes.
 		return Step{Description: "restart service " + s.Name, Name: "powershell.exe",
-			Args: []string{"-NoProfile", "-NonInteractive", "-Command", fmt.Sprintf("Restart-Service -Name '%s' -Force", s.Target)},
+			Args:    []string{"-NoProfile", "-NonInteractive", "-Command", fmt.Sprintf("Restart-Service -Name '%s' -Force", s.Target)},
 			Timeout: 3 * time.Minute}
 	default:
 		return Step{Description: "restart service " + s.Name, Name: "systemctl", Args: []string{"restart", s.Target},

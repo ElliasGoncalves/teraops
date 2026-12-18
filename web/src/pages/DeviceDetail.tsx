@@ -379,14 +379,22 @@ export function DeviceDetail() {
           {updateItems.length === 0 ? <div className="empty">No pending updates.</div> : (
             <div className="table-wrap">
               <table>
-                <thead><tr><th>Type</th><th>Name</th><th>Description</th><th>Pending since</th></tr></thead>
+                <thead><tr><th>Type</th><th>Name</th><th>Description</th><th>Source</th><th>Pending since</th></tr></thead>
                 <tbody>
                   {[...updateItems].sort((a, b) => (a.category === "security" ? -1 : 0) - (b.category === "security" ? -1 : 0)).map((u) => (
                     <tr key={u.name}>
                       <td><span className={`badge ${u.category === "security" ? "warning" : "neutral"}`}>{u.category}</span>
                         {u.held && <span className="badge neutral" title="Held or protected: never installed by TeraOps"> held</span>}</td>
                       <td>{u.name}</td>
-                      <td className="wrap small">{u.description}</td>
+                      <td className="wrap small">
+                        <div>{u.description || <span className="muted">No description</span>}</div>
+                        {(u.current_version || u.version) && (
+                          <div className="muted mono version-line">
+                            {u.current_version ? `${u.current_version} → ${u.version || "?"}` : u.version}
+                          </div>
+                        )}
+                      </td>
+                      <td className="small muted">{u.source || "—"}</td>
                       <td className="small">{dateTime(u.first_seen)}</td>
                     </tr>
                   ))}

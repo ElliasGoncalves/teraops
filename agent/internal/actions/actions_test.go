@@ -61,8 +61,9 @@ func cmd(action string, params map[string]any) protocol.Command {
 func mutating(lines []string) []string {
 	out := []string{}
 	for _, l := range lines {
+		// Read-only queries: GPU state, pending updates, holds and cached package descriptions.
 		if !strings.HasPrefix(l, "nvidia-smi --query-gpu") && !strings.HasPrefix(l, "apt list") &&
-			!strings.HasPrefix(l, "apt-mark showhold") {
+			!strings.HasPrefix(l, "apt-mark showhold") && !strings.HasPrefix(l, "apt-cache show ") {
 			out = append(out, l)
 		}
 	}

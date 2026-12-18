@@ -212,7 +212,8 @@ def test_updates_report_tracks_first_seen(env):
     report = {"type": "report", "data": {
         "inventory": {"cpu_model": "AMD Ryzen 9", "os_name": "Ubuntu 24.04"},
         "updates": {"source": "apt", "items": [
-            {"name": "openssl", "category": "security", "description": "OpenSSL fix", "version": "3.0.13"},
+            {"name": "openssl", "category": "security", "description": "Secure Sockets Layer toolkit - cryptographic utility",
+             "version": "3.0.13-0ubuntu3.5", "current_version": "3.0.13-0ubuntu3.4", "source": "noble-security"},
             {"name": "nvidia-driver-550", "category": "driver", "held": True},
             {"name": "vim", "category": "other"},
         ]}}}
@@ -224,7 +225,13 @@ def test_updates_report_tracks_first_seen(env):
     device = env.tc.get(f"/v1/devices/{paired['device_id']}").json()["data"]
     assert device["updates"]["counts"] == {"security": 1, "driver": 1, "feature": 0, "other": 1}
     assert device["inventory"]["cpu_model"] == "AMD Ryzen 9"
-    first_seen = device["updates"]["items"][0]["first_seen"]
+    first = device["updates"]["items"][0]
+    assert first["description"] == "Secure Sockets Layer toolkit - cryptographic utility"
+    assert (first["current_version"], first["version"], first["source"]) == \
+        ("3.0.13-0ubuntu3.4", "3.0.13-0ubuntu3.5", "noble-security")
+    # Older agents send neither field: they default to empty strings.
+    assert device["updates"]["items"][2]["source"] == "" and device["updates"]["items"][2]["current_version"] == ""
+    first_seen = first["first_seen"]
     # A second report keeps first_seen for the same package.
     with env.ws(paired["device_token"]) as ws:
         ws.receive_json()

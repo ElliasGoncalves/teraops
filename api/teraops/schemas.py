@@ -82,8 +82,11 @@ class MetricsSample(_Model):
 class UpdateItem(_Model):
     name: str = Field(max_length=200)
     category: Literal["security", "driver", "feature", "other"] = "other"
+    # Human text: the package's one-line description (Linux) or the update title (Windows).
     description: str = Field(default="", max_length=400)
-    version: str = Field(default="", max_length=80)
+    version: str = Field(default="", max_length=80)  # candidate
+    current_version: str = Field(default="", max_length=80)  # installed
+    source: str = Field(default="", max_length=64)  # repository pocket ("noble-security") or Windows category
     held: bool = False
 
 

@@ -35,8 +35,14 @@ export interface DeviceSummary {
 export interface UpdateItem {
   name: string;
   category: "security" | "driver" | "feature" | "other";
+  /** One-line package description (Linux) or update title (Windows). */
   description: string;
+  /** Candidate version. */
   version: string;
+  /** Installed version (Linux). */
+  current_version?: string;
+  /** Repository pocket ("noble-security") or Windows Update category. */
+  source?: string;
   held: boolean;
   first_seen?: string;
 }

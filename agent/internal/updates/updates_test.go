@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"teraops/agent/internal/config"
@@ -45,8 +46,10 @@ func TestParseAptList(t *testing.T) {
 	if byName["docker-ce"].Category != "other" {
 		t.Fatalf("docker-ce: %+v", byName["docker-ce"])
 	}
-	if byName["openssl"].Description != "openssl 3.0.13-0ubuntu3.4 -> 3.0.13-0ubuntu3.5 (noble-updates,noble-security)" {
-		t.Fatalf("description %q", byName["openssl"].Description)
+	o := byName["openssl"]
+	if o.Description != "" || o.CurrentVersion != "3.0.13-0ubuntu3.4" || o.Version != "3.0.13-0ubuntu3.5" ||
+		o.Source != "noble-updates,noble-security" {
+		t.Fatalf("openssl %+v", o)
 	}
 	got := SecurityPackages(items)
 	if !reflect.DeepEqual(got, []string{"libssl3t64", "openssl"}) {
@@ -60,10 +63,67 @@ func TestCheckAptUsesHoldsAndRebootFlag(t *testing.T) {
 	fake.Responses["apt-mark showhold"] = execx.Result{Stdout: "curl\n"}
 	flag := filepath.Join(t.TempDir(), "reboot-required")
 	_ = os.WriteFile(flag, []byte("*** System restart required ***"), 0o600)
+	fake.Responses["apt-cache show --no-all-versions"] = execx.Result{Stdout: aptCacheOutput}
 	c := &Checker{Runner: fake, GOOS: "linux", NeverUpgrade: config.DefaultNeverUpgrade, RebootFlag: flag}
 	rep := c.Check(context.Background())
 	if rep.Source != "apt" || rep.Error != "" || len(rep.Items) != 6 || !rep.RebootRequired {
 		t.Fatalf("report %+v", rep)
+	}
+	byName := map[string]Item{}
+	for _, it := range rep.Items {
+		byName[it.Name] = it
+	}
+	if byName["openssl"].Description != "Secure Sockets Layer toolkit - cryptographic utility" {
+		t.Fatalf("openssl description %q", byName["openssl"].Description)
+	}
+	if byName["docker-ce"].Description != "" {
+		t.Fatalf("a package without cached metadata keeps an empty description: %q", byName["docker-ce"].Description)
+	}
+	// Descriptions come from the local cache only: no apt-get update or other network command.
+	for _, line := range fake.Lines() {
+		if strings.Contains(line, "update") && !strings.Contains(line, "--upgradable") {
+			t.Fatalf("unexpected command %q", line)
+		}
+	}
+	var show string
+	for _, line := range fake.Lines() {
+		if strings.HasPrefix(line, "apt-cache show --no-all-versions ") {
+			show = line
+		}
+	}
+	if !strings.Contains(show, " openssl") || !strings.Contains(show, " curl") {
+		t.Fatalf("apt-cache must be asked for every pending package: %q", show)
+	}
+}
+
+const aptCacheOutput = `Package: openssl
+Architecture: amd64
+Version: 3.0.13-0ubuntu3.5
+Description: Secure Sockets Layer toolkit - cryptographic utility
+ This package is part of the OpenSSL project's implementation of the SSL
+ and TLS cryptographic protocols.
+
+Package: libssl3t64
+Version: 3.0.13-0ubuntu3.5
+Description-en: Secure Sockets Layer toolkit - shared libraries
+ This package is part of the OpenSSL project's implementation.
+
+Package: curl
+Description: command line tool for transferring data with URL syntax
+
+Package: curl
+Description: a second stanza must not replace the first
+`
+
+func TestParseAptCacheShow(t *testing.T) {
+	got := ParseAptCacheShow(aptCacheOutput)
+	want := map[string]string{
+		"openssl":    "Secure Sockets Layer toolkit - cryptographic utility",
+		"libssl3t64": "Secure Sockets Layer toolkit - shared libraries",
+		"curl":       "command line tool for transferring data with URL syntax",
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v", got)
 	}
 }
 
@@ -97,8 +157,12 @@ func TestParseWindows(t *testing.T) {
 			t.Fatalf("item %d (%s): want %s got %s", i, it.Name, want[i], it.Category)
 		}
 	}
-	if items[0].Name != "KB5050001" || items[0].Description != "2026-12 Cumulative Update for Windows 11 (KB5050001) (severity: Critical)" {
+	if items[0].Name != "KB5050001" || items[0].Description != "2026-12 Cumulative Update for Windows 11 (KB5050001)" ||
+		items[0].Source != "Security Updates" {
 		t.Fatalf("item 0 %+v", items[0])
+	}
+	if items[1].Source != "Drivers" || items[1].Description != "NVIDIA - Display - 32.0.15.6614" {
+		t.Fatalf("item 1 %+v", items[1])
 	}
 }
 
@@ -124,7 +188,9 @@ func TestCheckWindowsReadOnlyAndErrors(t *testing.T) {
 	}
 }
 
-func contains(s, sub string) bool { return len(s) >= len(sub) && (len(sub) == 0 || indexOf(s, sub) >= 0) }
+func contains(s, sub string) bool {
+	return len(s) >= len(sub) && (len(sub) == 0 || indexOf(s, sub) >= 0)
+}
 
 func indexOf(s, sub string) int {
 	for i := 0; i+len(sub) <= len(s); i++ {

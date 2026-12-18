@@ -252,6 +252,7 @@ pre.cmd {
 
 fieldset.plain { border: 0; padding: 0; margin: 0 0 4px; min-width: 0; }
 fieldset.plain legend { color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; padding: 0; }
+.version-line { font-size: 0.78rem; margin-top: 2px; }
 .note-line { color: var(--text-secondary); border-left: 3px solid var(--accent); padding-left: 8px; }
 .command-results { list-style: none; padding: 0; margin: 0; }
 .command-results li { padding: 6px 0; }
