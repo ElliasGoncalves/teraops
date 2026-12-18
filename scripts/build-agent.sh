@@ -7,7 +7,7 @@ for target in linux/amd64 windows/amd64; do
   goos="${target%/*}"; goarch="${target#*/}"; ext=""
   [ "$goos" = windows ] && ext=".exe"
   docker run --rm -v "$ROOT:/work" -v teraops-gomod:/go/pkg/mod -v teraops-gocache:/root/.cache/go-build \
-    -w /work/agent -e CGO_ENABLED=0 -e GOOS="$goos" -e GOARCH="$goarch" golang:1.26.4-bookworm \
+    -w /work/agent -e CGO_ENABLED=0 -e GOOS="$goos" -e GOARCH="$goarch" golang:1.26.12-bookworm \
     go build -trimpath -ldflags "-s -w -X teraops/agent/internal/client.Version=$VERSION" \
     -o "/work/dist/teraops-agent-$goos-$goarch$ext" ./cmd/teraops-agent
   echo "built dist/teraops-agent-$goos-$goarch$ext"

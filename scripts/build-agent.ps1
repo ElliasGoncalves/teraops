@@ -5,7 +5,7 @@
 param([string]$Version = "0.1.0")
 $ErrorActionPreference = "Stop"
 $root = (Split-Path -Parent $PSScriptRoot) -replace '\\', '/'
-$image = "golang:1.26.4-bookworm"
+$image = "golang:1.26.12-bookworm"
 $ldflags = "-s -w -X teraops/agent/internal/client.Version=$Version"
 foreach ($target in @(@("linux", "amd64", ""), @("windows", "amd64", ".exe"))) {
     $goos, $goarch, $ext = $target
@@ -18,7 +18,8 @@ foreach ($target in @(@("linux", "amd64", ""), @("windows", "amd64", ".exe"))) {
 }
 Copy-Item (Join-Path $PSScriptRoot "..\agent\deploy\agent.example.yaml") (Join-Path $PSScriptRoot "..\dist\agent.example.yaml") -Force
 Copy-Item (Join-Path $PSScriptRoot "..\agent\deploy\teraops-agent.service") (Join-Path $PSScriptRoot "..\dist\teraops-agent.service") -Force
-Get-ChildItem (Join-Path $PSScriptRoot "..\dist") | ForEach-Object {
+$sums = Get-ChildItem -File (Join-Path $PSScriptRoot "..\dist") | Where-Object { $_.Name -ne "SHA256SUMS" } | ForEach-Object {
     $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
     "$hash  $($_.Name)"
-} | Set-Content -Encoding ascii (Join-Path $PSScriptRoot "..\dist\SHA256SUMS")
+}
+$sums | Set-Content -Encoding ascii (Join-Path $PSScriptRoot "..\dist\SHA256SUMS")

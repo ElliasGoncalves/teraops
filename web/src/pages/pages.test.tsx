@@ -64,6 +64,26 @@ describe("Overview", () => {
     // Offline devices are excluded from the fleet power tile.
     expect(screen.getByText("Power now").nextElementSibling).toHaveTextContent("612 W");
   });
+
+  it("reduces every GPU in the fleet after step-up", async () => {
+    document.cookie = "teraops_csrf=abc";
+    const calls = mockFetch({
+      "GET /v1/devices": { body: { data: [device()] } },
+      "POST /v1/auth/step-up": { body: { data: { step_up_token: "stp-token", expires_at: "2026-12-17T10:05:00Z" } } },
+      "POST /v1/actions/reduce-all-gpus": { status: 202, body: { data: { batch_id: "bat_1", commands: [{ device_id: "dev_1", status: "sent" }] } } },
+    });
+    renderWithRouter(<Overview />);
+    await userEvent.click(await screen.findByRole("button", { name: "Reduce all GPUs" }));
+    await userEvent.type(screen.getByLabelText("Password"), "correct horse battery staple");
+    await userEvent.type(screen.getByLabelText("Two-factor code"), "123456");
+    await userEvent.click(screen.getByRole("button", { name: "Reduce power" }));
+    expect(await screen.findByText(/Sent to 1 device/)).toBeInTheDocument();
+    const step = calls.find((c) => c.url === "/v1/auth/step-up")!;
+    expect(JSON.parse(String(step.init.body))).toMatchObject({ action: "reduce_all_gpus", target: "fleet" });
+    const reduce = calls.find((c) => c.url === "/v1/actions/reduce-all-gpus")!;
+    expect(JSON.parse(String(reduce.init.body))).toEqual({ percent: 80 });
+    expect((reduce.init.headers as Record<string, string>)["X-Step-Up-Token"]).toBe("stp-token");
+  });
 });
 
 describe("AddDevice", () => {

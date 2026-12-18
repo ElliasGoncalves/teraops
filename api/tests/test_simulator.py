@@ -84,3 +84,21 @@ async def test_cli_remove_simulated(sim_app, clock, tmp_path):
         assert (await db.scalars(select(Device))).all() == []
         entry = await db.scalar(select(AuditEntry).where(AuditEntry.action == "remove_simulated"))
         assert entry.actor_type == "cli" and entry.details["removed"] == 2
+
+
+async def test_cli_reset_admin_reopens_setup(sim_app, clock):
+    async with client_for(sim_app) as c:
+        await run_setup(c, clock)
+        assert (await c.get("/v1/setup/status")).json()["data"]["setup_required"] is False
+        sim_id = await pair_simulated(c)
+    assert await cli._reset_admin(sim_app.state.settings.database_url) == 1
+    async with client_for(sim_app) as c:
+        assert (await c.get("/v1/setup/status")).json()["data"]["setup_required"] is True
+        assert (await c.get("/v1/auth/me")).status_code == 401
+    async with sim_app.state.db.sessionmaker() as db:
+        assert await db.get(Device, sim_id) is not None  # devices are kept
+
+
+def test_cli_reset_admin_needs_confirmation(capsys):
+    assert cli.main(["reset-admin"]) == 1
+    assert "--yes" in capsys.readouterr().out

@@ -38,9 +38,9 @@ class Settings(BaseSettings):
     hiveos_poll_seconds: int = 60
 
     # Peers allowed to set X-Forwarded-For (the web container and Docker networks).
-    trusted_proxy_cidrs: str = "127.0.0.0/8,::1/128,172.16.0.0/12,10.0.0.0/8,192.168.0.0/16"
+    trusted_proxy_cidrs: str = "127.0.0.1/32,::1/128"  # compose adds the web proxy's fixed address
     # Client addresses allowed to reach the first-run setup (see docs/decisions.md D-12).
-    setup_allowed_cidrs: str = "127.0.0.0/8,::1/128,172.16.0.0/12,192.168.65.0/24"
+    setup_allowed_cidrs: str = "127.0.0.0/8,::1/128"  # compose adds the Docker gateway
 
     session_idle_hours: int = 72
     session_absolute_days: int = 14

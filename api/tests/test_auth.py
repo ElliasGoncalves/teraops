@@ -294,3 +294,35 @@ def test_totp_window():
     assert totp_match(secret, pyotp.TOTP(secret).at(t - 30), 0, at=t) == counter - 1
     assert totp_match(secret, pyotp.TOTP(secret).at(t - 90), 0, at=t) is None
     assert totp_match(secret, "12a456", 0, at=t) is None
+
+
+async def test_lan_client_cannot_spoof_forwarded_for(app):
+    """A host on the LAN reaching the API port directly is not a trusted proxy: its X-Forwarded-For is ignored."""
+    async with client_for(app, ip="192.168.1.50") as c:
+        r = await c.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD},
+                         headers={"X-Forwarded-For": "127.0.0.1"})
+        assert r.status_code == 403
+        status = (await c.get("/v1/setup/status", headers={"X-Forwarded-For": "127.0.0.1"})).json()["data"]
+        assert status["allowed_here"] is False
+
+
+async def test_web_proxy_forwards_the_client_address(clock):
+    from teraops.db import Database
+    from teraops.deps import client_ip
+    from teraops.main import create_app
+    from starlette.requests import Request
+
+    from .conftest import make_settings
+
+    settings = make_settings(trusted_proxy_cidrs="127.0.0.1/32,172.29.79.10/32",
+                             setup_allowed_cidrs="127.0.0.0/8,172.29.79.1/32")
+    app = create_app(settings, Database(settings.database_url))
+
+    def ip_for(peer, xff):
+        scope = {"type": "http", "app": app, "client": (peer, 1), "headers": [(b"x-forwarded-for", xff.encode())]}
+        return client_ip(Request(scope))
+
+    assert ip_for("172.29.79.10", "198.51.100.7") == "198.51.100.7"      # via nginx
+    assert ip_for("172.29.79.10", "6.6.6.6, 172.29.79.1") == "172.29.79.1"  # rightmost untrusted hop
+    assert ip_for("172.29.79.1", "127.0.0.1") == "172.29.79.1"            # host via published port: no spoofing
+    assert ip_for("192.168.1.50", "127.0.0.1") == "192.168.1.50"

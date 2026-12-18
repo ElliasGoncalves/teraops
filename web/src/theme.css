@@ -246,3 +246,5 @@ pre.cmd {
 .list-item { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .list-item:last-child { border-bottom: 0; }
 .spinner { color: var(--text-muted); padding: 24px; text-align: center; }
+
+.page-head .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }

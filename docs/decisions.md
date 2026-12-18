@@ -101,7 +101,7 @@ The 120-second expiry only limits when the agent may start a command.
 
 ## D-20 Go 1.26 and current dependencies
 The agent uses gopsutil v4.26 and coder/websocket v1.8.16, which require Go 1.26, so the build image is
-`golang:1.26.4-bookworm`. Reason: current, maintained libraries; the toolchain only exists in the container.
+`golang:1.26.12-bookworm` (moved from 1.26.4 in Block 11 to clear Go standard library advisories). Reason: current, maintained libraries; the toolchain only exists in the container.
 
 ## D-21 Windows Update through PowerShell COM
 The agent searches Windows Update with a fixed PowerShell script that uses the Windows Update Agent COM API
@@ -186,3 +186,15 @@ secrets in `.runtime/` (gitignored), `TEST_HELPERS_ENABLED=true` and `COOKIE_SEC
 localhost), and removes containers, volumes, secrets and agent state at the end. Reason: it never touches the
 main stack's data, and nothing secret outlives the run. The real agent is paired with the default config
 (dry-run, every action disabled), started with `--dry-run`, and is sent no actions.
+
+## D-38 Fixed Docker subnet; only the web proxy is a trusted proxy
+The compose network uses `<TERAOPS_NET_PREFIX>.0/24` (default `172.29.79`), nginx sits at `.10`, a Cloudflare
+Tunnel connector (if used) at `.11`. The API honours `X-Forwarded-For` only from `.10` and loopback; setup accepts
+loopback, the gateway `.1` (this host) and Docker Desktop's `192.168.65.0/24`. Reason: trusting whole private
+ranges let any LAN host claim to be `127.0.0.1` (found in the Block 11 review).
+
+## D-39 `reset-admin` CLI as the last-resort account recovery
+With shell access to the server, `python -m teraops.cli reset-admin --yes` deletes the account and its sessions,
+recovery codes and push subscriptions, keeping devices, history and the audit log; `/setup` reopens (local
+only). Reason: a lost phone plus lost recovery codes must not mean re-installing; shell access on the server is
+already full control.

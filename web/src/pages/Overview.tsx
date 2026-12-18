@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { StepUpDialog } from "../components/StepUpDialog";
 import { usePoll } from "../hooks";
 import { DeviceCard } from "../components/DeviceCard";
 import type { Device } from "../types";
@@ -13,6 +15,16 @@ export function Overview() {
   const alerts = list.reduce((sum, d) => sum + d.active_alerts, 0);
   const gpus = list.reduce((sum, d) => sum + d.summary.gpu_count, 0);
   const security = list.reduce((sum, d) => sum + (d.updates.counts.security ?? 0), 0);
+  const [reducing, setReducing] = useState(false);
+  const [percent, setPercent] = useState("80");
+
+  async function reduceFleet(token: string) {
+    const r = await api.post<{ batch_id: string; commands: { device_id: string; status: string }[] }>(
+      "/v1/actions/reduce-all-gpus", { percent: Number(percent) }, token,
+    );
+    if (r.commands.length === 0) return "No online device allows reducing its GPUs (see each agent.yaml).";
+    return `Sent to ${r.commands.length} device(s). Devices in dry-run only log the change; see Audit.`;
+  }
 
   return (
     <>
@@ -21,7 +33,10 @@ export function Overview() {
           <h1>Overview</h1>
           <p>{list.length} devices · {online} online</p>
         </div>
-        <Link className="btn primary" to="/devices/add">Add device</Link>
+        <div className="actions">
+          {gpus > 0 && <button className="btn" onClick={() => setReducing(true)}>Reduce all GPUs</button>}
+          <Link className="btn primary" to="/devices/add">Add device</Link>
+        </div>
       </div>
       <div className="grid tiles" style={{ marginBottom: 16 }}>
         <div className="tile"><div className="label">Online</div><div className="value">{online}/{list.length}</div></div>
@@ -47,6 +62,22 @@ export function Overview() {
       <div className="grid devices">
         {list.map((d) => <DeviceCard key={d.id} device={d} />)}
       </div>
+      {reducing && (
+        <StepUpDialog
+          title="Reduce all GPUs"
+          warning="Every online device that allows it will set each GPU to this percent of its default power limit. Use it to cut power during peak tariff hours or when it is hot. Each device's own limits still apply."
+          action="reduce_all_gpus"
+          target="fleet"
+          confirmLabel="Reduce power"
+          onConfirmed={reduceFleet}
+          onClose={() => setReducing(false)}
+        >
+          <label className="field">
+            <span>Percent of default power limit (50-100)</span>
+            <input type="number" min={50} max={100} value={percent} onChange={(e) => setPercent(e.target.value)} />
+          </label>
+        </StepUpDialog>
+      )}
     </>
   );
 }

@@ -8,7 +8,7 @@
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $agent = (Join-Path $root "agent") -replace '\\', '/'
-$image = "golang:1.26.4-bookworm"
+$image = "golang:1.26.12-bookworm"
 $envArgs = @()
 foreach ($name in "GOOS", "GOARCH", "CGO_ENABLED") {
     $value = [Environment]::GetEnvironmentVariable($name)

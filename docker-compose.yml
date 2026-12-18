@@ -100,6 +100,10 @@ services:
       TEST_HELPERS_ENABLED: ${TEST_HELPERS_ENABLED:-false}
       HIVEOS_API_TOKEN: ${HIVEOS_API_TOKEN:-}
       HIVEOS_FARM_ID: ${HIVEOS_FARM_ID:-}
+      # X-Forwarded-For is honoured only from the web proxy's fixed address.
+      TRUSTED_PROXY_CIDRS: 127.0.0.1/32,${TERAOPS_NET_PREFIX:-172.29.79}.10/32
+      # First-run setup: loopback, the Docker gateway (connections from this host) and Docker Desktop's VM.
+      SETUP_ALLOWED_CIDRS: 127.0.0.0/8,::1/128,${TERAOPS_NET_PREFIX:-172.29.79}.1/32,192.168.65.0/24
     ports:
       - "127.0.0.1:${TERAOPS_API_PORT:-7951}:8000"
     networks: [internal]
@@ -113,9 +117,14 @@ services:
     build: ./web
     image: teraops-web:0.1.0
     <<: [*restart, *logging]
+    environment:
+      # Address a Cloudflare Tunnel container would use (docs/deploy.md); its CF-Connecting-IP is trusted.
+      TUNNEL_IP: ${TERAOPS_NET_PREFIX:-172.29.79}.11
     ports:
       - "127.0.0.1:${TERAOPS_WEB_PORT:-7950}:8080"
-    networks: [internal]
+    networks:
+      internal:
+        ipv4_address: ${TERAOPS_NET_PREFIX:-172.29.79}.10
     depends_on:
       api:
         condition: service_healthy
@@ -166,7 +175,13 @@ services:
       start_period: 20s
 
 networks:
-  internal: {}
+  # Fixed subnet so the API can trust exactly one proxy address. Change TERAOPS_NET_PREFIX if it collides
+  # with a network you use.
+  internal:
+    ipam:
+      config:
+        - subnet: ${TERAOPS_NET_PREFIX:-172.29.79}.0/24
+          gateway: ${TERAOPS_NET_PREFIX:-172.29.79}.1
 
 volumes:
   pgdata:

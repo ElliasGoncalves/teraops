@@ -1,0 +1,143 @@
+# Runbook
+
+What each alert means, how to check it, and what to do. Thresholds marked *(setting)* can be changed in
+Settings → Alert thresholds.
+
+General first steps for any alert: open the device in TeraOps (the notification links to it), look at the
+charts around the alert's start time, and check the device's recent commands and the audit log.
+
+## Alerts
+
+### DeviceOffline (critical)
+
+The agent has not been connected for 2 minutes. Mining rigs use RigOffline instead.
+
+- Is the machine on? Check its power LED, or a smart plug reading once one is set up.
+- Is the network up? Ping it from the server.
+- Is the agent running? Linux: `systemctl status teraops-agent` and `journalctl -u teraops-agent -n 50`.
+  Windows: `Get-Service TeraOpsAgent` and the service log described in `agent/deploy/windows-service.md`.
+- Agent log says `4401`: the device token was rejected (device removed in TeraOps, or `.env` `SECRET_KEY` changed).
+  Pair it again from Add device.
+- Agent log says `4409`: another process is connected with the same identity (a copied `state.json`). Stop one.
+- If it was shut down from TeraOps: it cannot be powered on remotely yet. Press the power button.
+
+### GpuTemperatureHigh (warning) and GpuTemperatureCritical (critical)
+
+A GPU is above the warning threshold for 2 minutes *(setting, default 80 °C)*, or above the critical threshold
+at all *(setting, default 85 °C)*. The critical alert suppresses the warning for the same device.
+
+- Check the fan percentage on the GPU table. A fan at 0 % with load means a failed fan or a stuck fan curve.
+- Reduce heat now: lower the power limit of that GPU (GPU table → Set limit), or use **Reduce all GPUs** on the
+  device (or for the whole fleet from Overview). Both need password + 2FA and run in dry-run until the agent's
+  `dry_run` is turned off.
+- Then check airflow, dust, room temperature. Sustained temperatures above 85 °C shorten GPU life.
+
+### CpuTemperatureHigh (warning)
+
+CPU package above 90 °C *(setting)* for 5 minutes. Linux only: Windows does not expose a reliable CPU temperature
+without a kernel driver, so Windows devices never fire it.
+
+- Check CPU usage on the charts: a runaway process?
+- Check the cooler and fans.
+
+### DiskAlmostFull (warning)
+
+A filesystem is above 85 % *(setting)* for 5 minutes. The `mount` label says which.
+
+- Linux: `sudo du -xh --max-depth=1 <mount> | sort -h | tail`; Docker: `docker system df`, then
+  `docker image prune` or `docker builder prune` after checking what they remove.
+- Windows: Settings → System → Storage, or `cleanmgr`.
+- On the backup server, check the retention of the backup tool before deleting anything.
+
+### MemoryHigh (warning)
+
+RAM above 90 % *(setting)* for 15 minutes.
+
+- Find the process: `top -o %MEM` (Linux), Task Manager (Windows).
+- On the GPU server, large models loaded in system RAM are the usual cause. Restart that service from the device
+  page if it is in the agent's service list.
+
+### ServiceDown (warning)
+
+A service or container listed in the agent's `services` has been down for 2 minutes.
+
+- Restart it from the device page (Actions → Restart service; password + 2FA).
+- If it keeps stopping, check its logs: `docker logs <container> --tail 100` or `journalctl -u <unit> -n 100`.
+
+### SecurityUpdatesPending (info)
+
+Security updates have been waiting for more than 7 days. TeraOps never installs updates on its own.
+
+- Linux: review the list on the device page, then **Apply security updates** (security pocket only; never held
+  packages, kernels or the NVIDIA driver). Needs password + 2FA and `apply_security_updates: true` in that agent's
+  config. A reboot may be required afterwards (shown on the device page).
+- Windows: install through Windows Update on the machine. Remote Windows updates are on the roadmap.
+
+### RigOffline (critical)
+
+HiveOS reports the rig offline, or TeraOps has not heard from HiveOS about it for 3 minutes.
+
+- Check the rig in the HiveOS dashboard. If HiveOS itself shows it online, check Settings → HiveOS for a polling
+  error (token expired, API unreachable).
+
+### RigHashrateDrop (warning)
+
+Hashrate more than 20 % below the rig's 1-hour average for 10 minutes.
+
+- Check per-GPU hashrate on the device page: one GPU at 0 usually means a crashed card or riser.
+- Check the miner log in HiveOS. Restart the miner or the rig from HiveOS (TeraOps is read-only for rigs).
+
+## Situations
+
+### Alerts are not arriving on the phone
+
+1. Settings → Notifications → Send test. If it says 0 sent, the phone's subscription is gone: tap Enable again.
+2. Push needs HTTPS (see [deploy.md](deploy.md)). On iOS the app must be opened from the home screen icon.
+3. Check that alerts exist in the Alerts tab. If not, check Prometheus and Alertmanager:
+   `docker compose ps` (all healthy) and `docker compose logs alertmanager --tail 50`.
+
+### A command stays "sent"
+
+The agent received it but has not answered. After 30 minutes it is marked `no_result`. Look at the agent log on
+the device. A shutdown or reboot that succeeded may never report back.
+
+### Lost phone (2FA)
+
+Log in with a recovery code instead of the TOTP code, then Settings → Security → regenerate recovery codes, and
+set up the authenticator again by resetting the account if needed. If both the phone and every recovery code are
+lost, on the server:
+
+```sh
+docker compose exec api python -m teraops.cli reset-admin --yes
+```
+
+This deletes the account (devices, history and audit log are kept). Then run `/setup` again from the server
+(see deploy.md step 3).
+
+### Remove all simulated devices
+
+```sh
+docker compose --profile simulator stop simulator
+docker compose exec api python -m teraops.cli remove-simulated
+```
+
+Then set `SIMULATOR_ENABLED=false` in `.env` and `docker compose up -d api`, or mock rigs come back.
+
+### Rotate secrets
+
+- `ALERTMANAGER_WEBHOOK_TOKEN`, `SIMULATOR_TOKEN`, `GRAFANA_ADMIN_PASSWORD`: clear the value in `.env`, run
+  gen-secrets, `docker compose up -d`.
+- `SECRET_KEY`: signs out everyone, invalidates every device token (re-pair all agents) and makes the stored TOTP
+  secret unreadable (run `reset-admin` and setup again). Only after a suspected leak.
+- `COMMAND_SIGNING_KEY`: agents pin the old public key; every agent must pair again.
+- `VAPID_PRIVATE_KEY`: every phone must enable notifications again.
+- `POSTGRES_PASSWORD`: the database volume keeps the old password; change it inside Postgres first
+  (`ALTER USER teraops PASSWORD '...'`) and then in `.env`.
+
+### Stack health
+
+```sh
+docker compose ps                         # all services healthy
+curl -s http://127.0.0.1:7951/health      # {"data":{"status":"ok",...}}
+docker compose logs --since 30m api
+```

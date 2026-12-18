@@ -175,7 +175,7 @@ try {
     & (Join-Path $PSScriptRoot "gen-secrets.ps1") -EnvFile $envFile | Out-Null
     $overrides = [ordered]@{
         TERAOPS_ENV = "production"; PUBLIC_BASE_URL = $base; AGENT_API_URL = $apiDirect; COOKIE_SECURE = "false"
-        SIMULATOR_ENABLED = "true"; TEST_HELPERS_ENABLED = "true"; TERAOPS_WEB_PORT = "$WebPort"; TERAOPS_API_PORT = "$ApiPort"
+        SIMULATOR_ENABLED = "true"; TEST_HELPERS_ENABLED = "true"; TERAOPS_WEB_PORT = "$WebPort"; TERAOPS_API_PORT = "$ApiPort"; TERAOPS_NET_PREFIX = "172.29.80"
     }
     foreach ($k in $overrides.Keys) { Set-EnvValue $envFile $k $overrides[$k] }
 

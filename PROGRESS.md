@@ -15,7 +15,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 8 | Energy | done |
 | 9 | HiveOS | done |
 | 10 | Simulator and end-to-end | done |
-| 11 | Hardening and docs | pending |
+| 11 | Hardening and docs | done |
 | 12 | Final report | pending |
 
 ## Preflight results (Block 0)
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 11: hardening (security review, secrets scan), docs: security, deploy, runbook, roadmap.
+Block 12: REPORT.md, README refresh, final commit.
 
 ## Known issues
 
