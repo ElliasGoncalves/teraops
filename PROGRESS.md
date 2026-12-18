@@ -21,7 +21,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 14 | Fix-up 1: GPU power limit is temporary, command results in dialogs, GPU service labels | done |
 | 15 | Fix-up 1: update descriptions and source column | done |
 | 16 | Fix-up 1: web layout and charts | done |
-| 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | todo |
+| 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | done |
 
 ## Preflight results (Block 0)
 
@@ -31,7 +31,9 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Fix-up round 1 (from the first real-browser review): blocks 13-17, then all suites, smoke test, REPORT.md.
+Fix-up round 1 (blocks 13-17) is done: all suites and the smoke test pass (API 150, web 45, Go 39, simulator 15,
+smoke 21/21) and REPORT.md lists the changes. The main stack runs with the simulator for review in the browser.
+Next: the manual steps in REPORT.md, then the next review round.
 
 ## Known issues
 

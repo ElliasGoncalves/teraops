@@ -23,6 +23,7 @@ import os
 import random
 import sys
 import time
+import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,7 @@ METRICS_INTERVAL = float(os.environ.get("SIM_METRICS_INTERVAL", "15"))
 VERSION = "sim-0.1.0"
 CLOCK_SKEW = 30
 GIB = 1024**3
+GB = 1000**3  # disk sizes are sold in decimal units: a "1 TB" SSD is 10^12 bytes
 
 log = logging.getLogger("teraops-sim")
 
@@ -64,10 +66,14 @@ class SimDevice:
     name: str
     device_type: str
     os: str
-    cores: int
+    cores: int  # logical CPUs (threads), as the agent reports them
     ram_gib: int
-    disks: list[tuple[str, int, float]]  # mount, size GiB, used fraction
+    disks: list[tuple[str, int, float]]  # mount, size in GB (decimal), used fraction
     gpus: list[SimGpu] = field(default_factory=list)
+    cpu_model: str = "Simulated CPU"
+    physical_cores: int | None = None
+    # Service label per GPU index, pre-filled once through the simulator-only API (stored by GPU UUID).
+    gpu_labels: dict[int, str] = field(default_factory=dict)
     actions: list[str] = field(default_factory=list)
     services: list[tuple[str, str]] = field(default_factory=list)
     updates: list[dict[str, Any]] = field(default_factory=list)
@@ -75,15 +81,19 @@ class SimDevice:
     rapl: bool = False
 
     def gpu_uuid(self, gpu: SimGpu) -> str:
-        return f"GPU-sim-{self.name}-{gpu.index}"
+        # Made-up but stable, in the nvidia-smi format; derived from the device name and slot, never a real card.
+        return "GPU-" + str(uuid.uuid5(SIM_UUID_NAMESPACE, f"{self.name}/{gpu.index}"))
 
 
-def _1660s(i: int) -> SimGpu:
-    return SimGpu(i, "NVIDIA GeForce GTX 1660 SUPER", 80, 70, 125, 125, 6)
+SIM_UUID_NAMESPACE = uuid.UUID("5e1d0000-7e7a-4000-8000-000000000000")
 
 
-def _3070(i: int) -> SimGpu:
-    return SimGpu(i, "NVIDIA GeForce RTX 3070", 110, 100, 240, 220, 8)
+def _1660s(i: int, limit: float = 80) -> SimGpu:
+    return SimGpu(i, "NVIDIA GeForce GTX 1660 SUPER", limit, 70, 125, 125, 6)
+
+
+def _3070(i: int, limit: float = 110) -> SimGpu:
+    return SimGpu(i, "NVIDIA GeForce RTX 3070", limit, 100, 240, 220, 8)
 
 
 def _apt(name: str, category: str, current: str, candidate: str, source: str, description: str,
@@ -117,12 +127,16 @@ WIN_UPDATES = [
 ]
 
 DEVICES = [
-    SimDevice("gpu-server", "server", "linux", 32, 128, [("/", 500, 0.41), ("/data", 4000, 0.63)],
-              gpus=[_1660s(0), _1660s(1), _3070(2), _3070(3), _3070(4)],
+    # Mirrors the real GPU server so screenshots are faithful: i5-10400 (6 cores / 12 threads), 32 GB RAM,
+    # / on a 1 TB SSD, /data on a 2 TB SSD, GPUs in the host's index order with their usual power limits.
+    SimDevice("gpu-server", "server", "linux", 12, 32, [("/", 1000, 0.38), ("/data", 2000, 0.57)],
+              gpus=[_1660s(0), _3070(1), _1660s(2), _3070(3), _3070(4)],
+              cpu_model="Intel(R) Core(TM) i5-10400 CPU @ 2.90GHz", physical_cores=6,
+              gpu_labels={0: "Teralink STT", 1: "Tributune worker 2", 2: "spare", 3: "Tributune worker 1", 4: "LLM"},
               actions=["set_power_limit", "reduce_all_gpus", "restart_service", "reboot", "shutdown",
                        "apply_security_updates"],
               services=[("ollama", "docker"), ("comfyui", "docker"), ("nvidia-persistenced", "systemd")],
-              updates=APT_UPDATES, base_load=45, rapl=True),
+              updates=APT_UPDATES, base_load=35, rapl=True),
     SimDevice("backup-server", "server", "linux", 8, 32, [("/", 250, 0.22), ("/backup", 8000, 0.81)],
               actions=["restart_service", "reboot", "apply_security_updates"],
               services=[("restic-backup", "systemd"), ("smbd", "systemd")],
@@ -194,7 +208,7 @@ def metrics_for(dev: SimDevice, t: float, limits: dict[int, float]) -> dict[str,
         },
         "memory": {"total_bytes": dev.ram_gib * GIB, "used_bytes": int(used_ram),
                    "used_percent": round(100 * used_ram / (dev.ram_gib * GIB), 1)},
-        "disks": [{"mount": m, "total_bytes": size * GIB, "used_bytes": int(size * GIB * used),
+        "disks": [{"mount": m, "total_bytes": size * GB, "used_bytes": int(size * GB * used),
                    "used_percent": round(used * 100, 1)} for m, size, used in dev.disks],
         "network": {"rx_bytes_per_s": round(abs(2e6 * wave) + random.uniform(0, 3e5)),
                     "tx_bytes_per_s": round(abs(6e5 * wave) + random.uniform(0, 1e5))},
@@ -211,7 +225,8 @@ def report_for(dev: SimDevice) -> dict[str, Any]:
             "simulated": True,
             "os_name": "Ubuntu 24.04.3 LTS" if dev.os == "linux" else "Windows 11 Pro 25H2",
             "kernel": "6.8.0-90-generic" if dev.os == "linux" else "10.0.26200",
-            "cpu_model": "Simulated CPU", "cpu_cores": dev.cores, "memory_total_bytes": dev.ram_gib * GIB,
+            "cpu_model": dev.cpu_model, "cpu_cores": dev.physical_cores or dev.cores, "cpu_threads": dev.cores,
+            "memory_total_bytes": dev.ram_gib * GIB,
             "gpus": [{"index": g.index, "name": g.name, "uuid": dev.gpu_uuid(g), "driver_version": "550.144.03",
                       "vram_bytes": g.vram_gib * GIB} for g in dev.gpus],
         },
@@ -352,7 +367,7 @@ class DeviceRunner:
                                           "actions": self.dev.actions, "dry_run": True,
                                           "services": [{"name": n, "kind": k} for n, k in self.dev.services]}}))
             await ws.send(json.dumps({"type": "report", "data": report_for(self.dev)}))
-            sender = asyncio.create_task(self.metrics_loop(ws))
+            sender = asyncio.create_task(self.metrics_loop(ws, state["device_id"]))
             try:
                 async for text in ws:
                     await self.handle(ws, json.loads(text), verifier)
@@ -366,13 +381,33 @@ class DeviceRunner:
                             self.dev.name)
                 self.set_state({"removed": True})
 
-    async def metrics_loop(self, ws) -> None:
+    async def metrics_loop(self, ws, device_id: str) -> None:
+        labelled = False
         while True:
             if self.dev.name in (control().get("offline") or []):
                 await ws.close()
                 return
             await ws.send(json.dumps({"type": "metrics", "data": metrics_for(self.dev, time.time(), self.limits)}))
+            if not labelled and self.dev.gpu_labels:
+                await asyncio.sleep(2)  # the API stores the GPUs from the first sample before labels can refer to them
+                labelled = await self.prefill_gpu_labels(device_id)
             await asyncio.sleep(METRICS_INTERVAL)
+
+    async def prefill_gpu_labels(self, device_id: str) -> bool:
+        """Pre-fill GPU service labels once. The API ignores this when the admin has set labels already."""
+        labels = {self.dev.gpu_uuid(g): self.dev.gpu_labels[g.index] for g in self.dev.gpus
+                  if g.index in self.dev.gpu_labels}
+        try:
+            r = await self.http.post(f"{API_URL}/v1/internal/simulator/gpu-labels",
+                                     headers={"Authorization": f"Bearer {SIM_TOKEN}"},
+                                     json={"device_id": device_id, "labels": labels})
+        except httpx.HTTPError as exc:
+            log.warning("%s: GPU labels not set (%s)", self.dev.name, type(exc).__name__)
+            return False
+        if r.status_code != 200:
+            log.warning("%s: GPU labels not set (HTTP %s)", self.dev.name, r.status_code)
+            return r.status_code == 404  # device gone or not simulated: do not retry
+        return True
 
     async def handle(self, ws, msg: dict[str, Any], verifier: Verifier) -> None:
         kind = msg.get("type")
@@ -387,8 +422,8 @@ class DeviceRunner:
             try:
                 steps = plan(self.dev, body["action"], body.get("params") or {}, self.limits)
                 result = {"status": "succeeded", "dry_run": True,
-                          "message": "Simulated device: dry-run, nothing executed. would run: " + "; ".join(steps),
-                          "details": {"steps": [f"would run: {s}" for s in steps]}}
+                          "message": "would run: " + " ; ".join(steps),
+                          "details": {"steps": [f"would run: {s}" for s in steps], "simulated": True}}
             except ValueError as exc:
                 result = {"status": "rejected", "dry_run": True, "message": str(exc), "details": {}}
             log.info("%s: %s -> %s", self.dev.name, body["action"], result["status"])

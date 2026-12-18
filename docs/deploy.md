@@ -71,6 +71,11 @@ then open `http://localhost:7950/setup`, create the admin, scan the QR code with
 the recovery codes offline. Do this right after the first start, before adding the override from step 2: once an
 admin exists, setup is closed for good.
 
+If the page answers **400 Request Header Or Cookie Too Large**, the browser is sending too many cookies that
+other local projects set for `localhost` (cookies ignore the port). The web container accepts up to 32 KB per
+header and forwards only the TeraOps cookies to the API; if it still happens, open `http://127.0.0.1:7950`
+instead (setup works there too) or clear the cookies for `localhost`.
+
 ## 4. HTTPS and remote access
 
 Pick one.

@@ -258,3 +258,9 @@ Phones keep the bottom bar, widths from 768 px to 1099 px get a compact "Menu" d
 the one-line top menu; menu items never wrap (`white-space: nowrap`). Inside grids the gap is the only spacing
 between cards. Reason: the top menu wrapped "Add device" and "Audit log" onto two lines, and a sibling margin
 rule pushed every card after the first in a grid row lower.
+
+## D-50 nginx accepts 32 KB headers and forwards only TeraOps cookies
+The web container sets `large_client_header_buffers 4 32k` and rewrites the `Cookie` header sent to the API to
+just `teraops_session` and `teraops_csrf`. Reason: browsers send every cookie set for `localhost` by other local
+projects, which overflowed nginx's 8 KB default (400 "Request Header Or Cookie Too Large") and would also reach
+the API's own header limit; the API never needs foreign cookies. The fallback is `http://127.0.0.1:7950`.

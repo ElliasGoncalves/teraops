@@ -11,9 +11,9 @@ what was built, how to run it, the test results, the main decisions, and what is
 | `agent/` | Go agent: a single static binary for linux/amd64 and windows/amd64. It collects CPU, RAM, disk, network, valid CPU temperature, RAPL power and per-GPU data (nvidia-smi, GPUs identified by UUID). It checks for pending updates through apt and Windows Update without installing anything, and verifies signed commands (nonce, expiry, replay). Actions are allowlisted in `agent.yaml`, run pre-stop steps, validate power limits, and apply security-only apt upgrades. It supports `--dry-run` / `dry_run`, and ships with a systemd unit and Windows service instructions |
 | `web/` | React + Vite PWA served by nginx. Screens: login + 2FA, setup with QR code, Overview (fleet tiles, device grid, fleet "Reduce all GPUs"), Device detail (charts for 1h/24h/7d/30d, GPU table with power-limit control, updates, actions with danger warnings, commands), Add device, Alerts, Energy, Audit, Settings. Mobile-first and dark theme; works offline as an app shell; push notifications |
 | Infrastructure | Compose project `teraops` with health checks and `restart: unless-stopped`: Postgres, Prometheus (30 days, 10 alert rules), Alertmanager and the web proxy, plus Grafana behind the `grafana` profile. Ports: web `127.0.0.1:7950`, API `127.0.0.1:7951`, Grafana `127.0.0.1:7952` (profile only) |
-| `simulator/` | Dev-only devices speaking the real agent protocol: gpu-server (2× GTX 1660 SUPER at 80 W, 3× RTX 3070 at 110 W), backup-server, trading-pc, notebook-1 and notebook-2, plus mock HiveOS rigs rig-1 and rig-2. All are flagged simulated, answer every command in dry-run, are off unless `SIMULATOR_ENABLED=true`, and can be removed with one command |
+| `simulator/` | Dev-only devices speaking the real agent protocol: gpu-server (mirrors the real host: i5-10400, 32 GB, 1 TB + 2 TB SSD, GPUs 0-4 = GTX 1660 SUPER 80 W, RTX 3070 110 W, GTX 1660 SUPER 80 W, RTX 3070 110 W, RTX 3070 110 W, with service labels), backup-server, trading-pc, notebook-1 and notebook-2, plus mock HiveOS rigs rig-1 and rig-2. All are flagged simulated, answer every command in dry-run, are off unless `SIMULATOR_ENABLED=true`, and can be removed with one command |
 | `scripts/` | `gen-secrets` (PowerShell and sh), `build-agent`, `go` (Go in Docker), `smoke-test.ps1`, `make-icons.py` |
-| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (39 entries) |
+| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (50 entries) |
 
 ## How to run it
 
@@ -32,11 +32,14 @@ The main stack is running on this desktop right now with an empty database (no a
 
 | Suite | Count | Result | How to run |
 |---|---|---|---|
-| API (pytest) | 119 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
-| Web (vitest) | 22 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
-| Go agent | 38 | all pass, 0 skipped | `scripts\go.ps1 test ./...` |
-| Simulator | 11 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
-| End to end | 19 checks | 19 pass | `scripts\smoke-test.ps1` (about 3.5 minutes) |
+| API (pytest) | 150 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
+| Web (vitest) | 45 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
+| Go agent | 39 | all pass, 0 skipped | `scripts\go.ps1 test ./...` |
+| Simulator | 15 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
+| End to end | 21 checks | 21 pass | `scripts\smoke-test.ps1` (about 3.5 minutes) |
+
+Counts are after fix-up round 1 (2026-12-18); the first build ended at API 119, web 22, Go 38, simulator 11 and
+19 smoke checks.
 
 The smoke test runs on its own throw-away stack (project `teraops-smoke`, ports 17950/17951) and checks these
 things end to end:
@@ -44,12 +47,14 @@ things end to end:
 1. Stack health, and that API docs are off in production.
 2. A test admin created through the API test helper.
 3. Login with password + TOTP, and rejection of a wrong password.
-4. Simulated devices pairing, and their GPU metrics arriving in history through Prometheus.
-5. Mock rigs.
+4. Simulated devices pairing, their GPU metrics arriving in history through Prometheus, and the GPU service
+   labels pre-filled by UUID.
+5. A request with a 20 KB `Cookie` header through nginx (what a browser sends on a busy `localhost`), and mock
+   rigs.
 6. A hot GPU firing `GpuTemperatureCritical`, and a disconnected device firing `DeviceOffline`.
 7. A power-limit change:
    - refused without step-up;
-   - run as a dry-run with step-up;
+   - run as a dry-run with step-up, with the exact `would run: nvidia-smi -i <uuid> -pl 105` result;
    - its step-up token refused on reuse;
    - its audit entries present.
 8. The real Windows agent on this desktop:
@@ -88,9 +93,27 @@ Other checks:
 - **The agent checksum script was wrong on Windows.** `build-agent.ps1` included `SHA256SUMS` in its own hashes.
 - **Settings could crash on a bad timezone.** An unknown timezone returned 500 instead of 422.
 
+## Fix-up round 1 (2026-12-18)
+
+Changes from the first review in a real browser with the simulator. One commit per block.
+
+| Block | Change |
+|---|---|
+| 13 | **Tariff save.** Root cause confirmed in the API log: the tariff PATCH succeeded (200); the timezone PATCH sent by the same button failed (422), and its generic "Invalid request" showed under the tariff. The web app already sent `null` for empty Supply/Delivery; the API now also accepts `""` for them. |
+| 13 | **Field-level validation errors.** Every detail has `field`, `issue` and `message`; one rejected field also replaces the generic message. Settings shows the message under the input (D-42). |
+| 13 | **Month projection** = energy so far + average measured power × hours left in the month, per device and fleet; under one measured hour it says "not enough data" (D-41). |
+| 13 | **Recovery codes left** now reads "10 of 10" from `GET /v1/auth/security` (the old value stayed empty after `/setup`). Sessions show "Edge on Windows" with the raw user agent in a tooltip (D-43). `/setup` pre-fills the browser's time zone (D-44). |
+| 14 | **Power limits last until reboot** (D-40), stated in both power dialogs and in docs/agent.md. **Action dialogs follow the command** for up to 15 s and show `would run: ...`, `success`, `failed: ...` or "no result yet — see Audit log" (D-46). **GPU Service column** with labels keyed by GPU UUID, edited in Edit device, used in chart legends as "GPU 3 · Tributune worker 1" (D-45). |
+| 15 | **Pending updates**: Description is the package's one-line description from the local apt cache (or the Windows Update title) plus installed → candidate version; the repository pocket moved to a Source column (D-47). |
+| 16 | **Layout and charts**: the top menu never wraps (compact menu from 768 to 1099 px), grid cards align (a sibling-margin rule pushed every card after the first down), chart axes span the selected window with sensible ticks, empty energy days draw no bar (D-48, D-49). |
+| 17 | **Simulator** mirrors the real GPU server (i5-10400, 32 GB, 1 TB + 2 TB SSD, GPU order and limits, made-up UUIDs, pre-filled service labels). **nginx** accepts 32 KB headers and forwards only the TeraOps cookies to the API, fixing "400 Request Header Or Cookie Too Large" on `localhost` (D-50). |
+
+When the main stack was rebuilt, the simulated devices were removed and paired again, so the new GPU UUIDs and
+order start with a clean history (the admin account, settings and audit log were kept).
+
 ## Key decisions
 
-All 39 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
+All 50 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
 
 - **Toolchains in Docker:** nothing was installed globally; Go always runs in `golang:1.26.12-bookworm` (D-01, D-20).
 - **API style:** ClassOne API conventions with a `{"data": ...}` envelope and prefixed ids (D-02, D-04).
@@ -119,7 +142,9 @@ All 39 are in [docs/decisions.md](docs/decisions.md). The ones that matter most 
 - Shutdown cannot be undone remotely until Wake-on-LAN or a smart plug exists ([roadmap.md](docs/roadmap.md)).
 - **Seen once, not reproduced:**
   - The full API test run hung once (every file passed on its own, and every full run since passed).
-  - The local Vitest cache once broke every web test (fixed by deleting `web/node_modules/.vitest-cache`).
+- **Local web tests on Windows:** Vitest fails every file with "Cannot read properties of undefined (reading
+  'config')" when started from a lowercase drive path (`c:\Projetos\...`, as some editor terminals do). Run it
+  from `C:\Projetos\TeraOps\web` (capital C); the Docker image build is not affected.
 
 ## Manual steps left for you
 
@@ -139,8 +164,13 @@ All 39 are in [docs/decisions.md](docs/decisions.md). The ones that matter most 
    4. Then enable only the actions you want in that machine's `agent.yaml`.
 4. **HiveOS (optional).** Create a read-only API token in HiveOS and set `HIVEOS_API_TOKEN` and `HIVEOS_FARM_ID`
    in `.env`, then run `docker compose up -d api`.
-5. **Tariff and timezone.** Set them in Settings (defaults: 0.252 USD/kWh, UTC).
+5. **Tariff and timezone.** Set them in Settings (defaults: 0.252 USD/kWh; the timezone is pre-filled from the
+   browser during setup).
 6. **Back up `.env`.** Copy it somewhere safe and offline. It is the only copy of the signing and encryption keys.
+7. **GPU service labels on the real server.** After its agent pairs, open the device → Edit and name each GPU
+   (labels follow the GPU UUID, so they survive a change of slot order).
+8. **Boot-time power limits.** Keep them in the GPU server's own systemd unit (example in `docs/agent.md`): limits
+   set from TeraOps last only until the next reboot (D-40).
 
 ## Server handoff (draft)
 
@@ -191,7 +221,14 @@ in the Docker volumes unless you add `-v`.
 
 ## Commits
 
+Newest first; the Block 17 commit (simulator, nginx, this report) sits on top of these.
+
 ```
+c922245 Keep the top menu on one line with a compact menu, align card grids, span chart axes over the selected window, leave empty energy days blank
+4ae4eed Describe pending updates with the package summary and version change, move the repository pocket to a Source column
+f5c562c Show command results in action dialogs, mark power limits as lasting until reboot, add GPU service labels keyed by UUID
+745b2ed Fix tariff save, name fields in validation errors, measured-power month projection, recovery code count, session labels, setup timezone
+b9a3991 Add final build report
 54f8c49 Refresh README: simulator, development and test commands
 f7feae6 Harden proxy trust, update Go toolchain, add security, deploy, runbook and roadmap docs
 abb808f Add device simulator, simulated-device removal and end-to-end smoke test

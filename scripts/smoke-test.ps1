@@ -215,6 +215,29 @@ try {
         if ($withPoints.Count -eq 5) { $h }
     } 120 5
     Add-Result "GPU metrics in history (remote write -> Prometheus -> API)" ([bool]$history) ""
+    $labels = Wait-Until {
+        $d = (Invoke-Api GET "/v1/devices/$($gpuServer.id)").Json.data
+        if ($d.gpu_labels -and @($d.gpu_labels.PSObject.Properties).Count -eq 5) { $d }
+    } 60 3
+    $gpu3 = if ($labels) { $labels.metrics.gpus | Where-Object { $_.index -eq 3 } } else { $null }
+    $label3 = if ($gpu3) { $labels.gpu_labels.($gpu3.uuid) } else { "" }
+    Add-Result "GPU service labels pre-filled by UUID" ($label3 -eq "Tributune worker 1") "GPU 3: $label3"
+    # A browser on localhost sends cookies from every local project: nginx must accept a large Cookie header and
+    # forward only the TeraOps cookies to the API (decision D-50).
+    $own = $session.Cookies.GetCookies($base) | Where-Object { $_.Name -eq "teraops_session" }
+    $junk = "other_app=" + ("x" * 20000) + "; teraops_session=" + $own.Value + "; another_app=1"
+    # HttpWebRequest sends a manual Cookie header as is (Invoke-WebRequest replaces it with its own cookies).
+    $req = [System.Net.HttpWebRequest]::Create("$base/v1/auth/me")
+    $req.Headers.Add("Cookie", $junk)
+    $req.Timeout = 20000
+    try {
+        $resp = $req.GetResponse()
+        $bigStatus = [int]$resp.StatusCode
+        $resp.Close()
+    } catch [System.Net.WebException] {
+        $bigStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
+    }
+    Add-Result "Large localhost cookies accepted" ($bigStatus -eq 200) "status $bigStatus with a 20 KB Cookie header"
     $rig = Get-Device "rig-1"
     Add-Result "Mock HiveOS rig present" ([bool]$rig -and $rig.summary.hashrate_hs -gt 0) ""
 
@@ -230,7 +253,8 @@ try {
     Invoke-Compose exec -T simulator python /app/teraops_sim.py cool gpu-server | Out-Null
 
     # 5. Dry-run power limit with step-up, then the audit trail.
-    $uuid = "GPU-sim-gpu-server-2"
+    $detail = (Invoke-Api GET "/v1/devices/$($gpuServer.id)").Json.data
+    $uuid = ($detail.metrics.gpus | Where-Object { $_.index -eq 2 }).uuid
     $noStep = Invoke-Api POST "/v1/devices/$($gpuServer.id)/actions" @{ action = "set_power_limit"; params = @{ gpu_uuid = $uuid; watts = 105 } }
     Add-Result "Action without step-up refused" ($noStep.Status -eq 403 -and $noStep.Json.error.code -eq "STEP_UP_REQUIRED") "status $($noStep.Status)"
     $step = Invoke-Api POST "/v1/auth/step-up" @{ password = $password; totp_code = (Get-Totp $totpSecret); action = "set_power_limit"; target = $gpuServer.id }
@@ -238,7 +262,8 @@ try {
     $act = Invoke-Api POST "/v1/devices/$($gpuServer.id)/actions" @{ action = "set_power_limit"; params = @{ gpu_uuid = $uuid; watts = 105 } } @{ "X-Step-Up-Token" = $token }
     $cmdId = $act.Json.data.id
     $cmd = Wait-Until { $c = (Invoke-Api GET "/v1/commands/$cmdId").Json.data; if ($c.status -ne "sent" -and $c.status -ne "pending") { $c } } 60 2
-    Add-Result "Power limit runs as dry-run" ($cmd -and $cmd.status -eq "dry_run") $(if ($cmd) { "$($cmd.status): $($cmd.result.message)" } else { "status $($act.Status), command $cmdId" })
+    $expected = "would run: nvidia-smi -i $uuid -pl 105"
+    Add-Result "Power limit runs as dry-run" ($cmd -and $cmd.status -eq "dry_run" -and $cmd.result.message -eq $expected) $(if ($cmd) { "$($cmd.status): $($cmd.result.message)" } else { "status $($act.Status), command $cmdId" })
     $reuse = Invoke-Api POST "/v1/devices/$($gpuServer.id)/actions" @{ action = "set_power_limit"; params = @{ gpu_uuid = $uuid; watts = 105 } } @{ "X-Step-Up-Token" = $token }
     Add-Result "Step-up token is single use" ($reuse.Status -eq 403) "status $($reuse.Status)"
     $audit = (Invoke-Api GET "/v1/audit?device_id=$($gpuServer.id)&limit=50").Json.data

@@ -26,9 +26,67 @@ def data_dir(tmp_path, monkeypatch):
 
 def test_device_set_matches_spec():
     assert [d.name for d in sim.DEVICES] == ["gpu-server", "backup-server", "trading-pc", "notebook-1", "notebook-2"]
-    gpus = sim.BY_NAME["gpu-server"].gpus
-    assert [g.name.split()[-2] + " " + g.name.split()[-1] for g in gpus] == ["1660 SUPER"] * 2 + ["RTX 3070"] * 3
-    assert [g.limit for g in gpus] == [80, 80, 110, 110, 110]
+
+
+def test_gpu_server_mirrors_the_real_host():
+    dev = sim.BY_NAME["gpu-server"]
+    # GPUs in the host's index order with their usual limits.
+    assert [(g.index, g.name.removeprefix("NVIDIA GeForce "), g.limit) for g in dev.gpus] == [
+        (0, "GTX 1660 SUPER", 80), (1, "RTX 3070", 110), (2, "GTX 1660 SUPER", 80), (3, "RTX 3070", 110),
+        (4, "RTX 3070", 110)]
+    sample = sim.metrics_for(dev, time.time(), {})
+    assert sample["cpu"]["cores"] == 12
+    assert sample["memory"]["total_bytes"] == 32 * 1024**3
+    assert {d["mount"]: d["total_bytes"] for d in sample["disks"]} == {"/": 10**12, "/data": 2 * 10**12}
+    inventory = sim.report_for(dev)["inventory"]
+    assert "i5-10400" in inventory["cpu_model"] and inventory["cpu_cores"] == 6 and inventory["cpu_threads"] == 12
+
+
+def test_gpu_uuids_are_made_up_stable_and_in_nvidia_format():
+    import re
+
+    dev = sim.BY_NAME["gpu-server"]
+    uuids = [dev.gpu_uuid(g) for g in dev.gpus]
+    assert len(set(uuids)) == 5 and uuids == [dev.gpu_uuid(g) for g in dev.gpus]
+    for u in uuids:
+        assert re.fullmatch(r"GPU-[0-9a-f]{8}-[0-9a-f]{4}-5[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}", u)
+    assert sim.BY_NAME["trading-pc"].gpu_uuid(sim.BY_NAME["trading-pc"].gpus[0]) not in uuids
+
+
+def test_gpu_labels_prefilled_by_uuid(monkeypatch):
+    import asyncio
+
+    import httpx
+
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["auth"] = request.headers.get("authorization")
+        seen["body"] = __import__("json").loads(request.content)
+        return httpx.Response(200, json={"data": {"applied": True}})
+
+    monkeypatch.setattr(sim, "SIM_TOKEN", "sim-token")
+    dev = sim.BY_NAME["gpu-server"]
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await sim.DeviceRunner(dev, http).prefill_gpu_labels("dev_00000000000000000001")
+
+    assert asyncio.run(run()) is True
+    assert seen["url"].endswith("/v1/internal/simulator/gpu-labels") and seen["auth"] == "Bearer sim-token"
+    labels = seen["body"]["labels"]
+    assert labels[dev.gpu_uuid(dev.gpus[3])] == "Tributune worker 1"
+    assert labels[dev.gpu_uuid(dev.gpus[0])] == "Teralink STT"
+    assert sorted(labels.values()) == sorted(["Teralink STT", "Tributune worker 2", "spare", "Tributune worker 1", "LLM"])
+
+
+def test_update_items_have_description_version_change_and_source():
+    for item in sim.report_for(sim.BY_NAME["gpu-server"])["updates"]["items"]:
+        assert item["source"] and item["description"] and "noble" not in item["description"]
+        assert item["current_version"] and item["version"] and item["current_version"] != item["version"]
+    win = sim.report_for(sim.BY_NAME["trading-pc"])["updates"]["items"]
+    assert win[0]["name"].startswith("KB") and win[0]["source"] == "Security Updates"
 
 
 @pytest.mark.parametrize("dev", sim.DEVICES, ids=lambda d: d.name)

@@ -108,6 +108,11 @@ docker compose up -d --build
 Then open <http://localhost:7950/setup> on the same machine to create the admin account and enrol
 TOTP (any authenticator app). Store the recovery codes somewhere safe; they are shown once.
 
+If the page answers **400 Request Header Or Cookie Too Large**, the browser is sending too many cookies that
+other local projects set for `localhost` (cookies ignore the port). The web container accepts up to 32 KB per
+header and forwards only the TeraOps cookies to the API; if it still happens, open `http://127.0.0.1:7950`
+instead (setup works there too) or clear the cookies for `localhost`.
+
 Add a device from **Add device**: TeraOps shows a pairing code and the install command for the
 device's OS. See [docs/agent.md](docs/agent.md).
 
@@ -118,7 +123,7 @@ docker compose --profile grafana up -d     # Grafana on http://127.0.0.1:7952
 ```
 
 To try the UI without real machines, set `SIMULATOR_ENABLED=true` in `.env` and run
-`docker compose --profile simulator up -d --build`. It adds a GPU server (2× GTX 1660 SUPER, 3× RTX 3070),
+`docker compose --profile simulator up -d --build`. It adds a GPU server (i5-10400, 32 GB, GTX 1660 SUPER and RTX 3070 cards with service labels),
 a backup server, a trading PC, two notebooks and two mock HiveOS rigs, all flagged **Simulated**, and answers
 every command in dry-run. Remove them with Settings → Simulator, or
 `docker compose exec api python -m teraops.cli remove-simulated`. See [simulator/README.md](simulator/README.md).

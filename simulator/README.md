@@ -6,7 +6,7 @@ executed.
 
 | Device | Type | Hardware |
 |---|---|---|
-| `gpu-server` | Linux server | 2× GTX 1660 SUPER (80 W limit), 3× RTX 3070 (110 W limit) |
+| `gpu-server` | Linux server, mirrors the real GPU server: i5-10400 (6 cores / 12 threads), 32 GB RAM, `/` 1 TB and `/data` 2 TB SSD | GPU 0 GTX 1660 SUPER (80 W), 1 RTX 3070 (110 W), 2 GTX 1660 SUPER (80 W), 3 RTX 3070 (110 W), 4 RTX 3070 (110 W); made-up UUIDs; service labels "Teralink STT", "Tributune worker 2", "spare", "Tributune worker 1", "LLM" pre-filled once |
 | `backup-server` | Linux server | no GPU, large backup disk |
 | `trading-pc` | Windows desktop | 1× RTX 3060 |
 | `notebook-1`, `notebook-2` | Windows notebooks | no GPU |
