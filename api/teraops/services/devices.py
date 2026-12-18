@@ -7,6 +7,7 @@ from datetime import timedelta
 from typing import Any
 
 from fastapi import FastAPI
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
@@ -176,17 +177,49 @@ async def dispatch(
         batch_id=batch_id,
     )
     db.add(cmd)
-    await db.flush()
-    delivered = await app.state.hub.send(device.id, signed.message())
-    if delivered:
-        cmd.status, cmd.sent_at = "sent", now()
-    else:
-        cmd.status, cmd.finished_at = "failed", now()
-        cmd.result = {"message": "Device is not connected"}
     await audit.record(
-        db, action=f"action_{action}", result="requested" if delivered else "failure", actor_id=user_id,
-        actor_name=user_name, device_id=device.id, target=device.name, ip=ip,
+        db, action=f"action_{action}", result="requested", actor_id=user_id, actor_name=user_name,
+        device_id=device.id, target=device.name, ip=ip,
         details={"command_id": cmd_id, "params": params, "batch_id": batch_id}, commit=False,
     )
+    # Commit before sending: a fast agent can answer before this coroutine resumes, and its result must find
+    # the command row.
     await db.commit()
+    delivered = await app.state.hub.send(device.id, signed.message())
+    unfinished = (Command.id == cmd_id) & Command.finished_at.is_(None)
+    if delivered:
+        await db.execute(update(Command).where(unfinished, Command.status == "pending").values(status="sent", sent_at=now()))
+    else:
+        await db.execute(update(Command).where(unfinished).values(
+            status="failed", finished_at=now(), result={"message": "Device is not connected"}))
+        await audit.record(
+            db, action=f"action_{action}", result="failure", actor_id=user_id, actor_name=user_name,
+            device_id=device.id, target=device.name, ip=ip,
+            details={"command_id": cmd_id, "reason": "not_connected"}, commit=False,
+        )
+    await db.commit()
+    await db.refresh(cmd)
     return cmd
+
+
+async def remove_simulated(app: FastAPI | None, db) -> list[str]:
+    """Delete every simulated device with its energy rows, alerts and unused simulated pairing codes.
+
+    Returns the ids removed. Connected simulator sessions are closed. Real devices are never touched.
+    """
+    from sqlalchemy import delete, select
+
+    from ..models import Alert, EnergyDaily, PairingCode
+
+    devices = (await db.scalars(select(Device).where(Device.simulated.is_(True)))).all()
+    ids = [d.id for d in devices]
+    for d in devices:
+        if app is not None:
+            await app.state.hub.disconnect(d.id)
+            app.state.energy.forget(d.id)
+        await db.delete(d)
+    if ids:
+        await db.execute(delete(EnergyDaily).where(EnergyDaily.device_id.in_(ids)))
+        await db.execute(delete(Alert).where(Alert.device_id.in_(ids)))
+    await db.execute(delete(PairingCode).where(PairingCode.simulated.is_(True), PairingCode.used_at.is_(None)))
+    return ids

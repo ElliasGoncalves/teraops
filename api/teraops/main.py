@@ -13,6 +13,7 @@ from .config import VERSION, Settings, get_settings
 from .db import Database
 from .routers import agent, alerts, audit_log, auth, devices, energy, health, setup, test_helpers
 from .routers import settings as settings_router
+from .routers import simulator as simulator_router
 from .services import hiveos
 from .services.energy import EnergyMeter
 from .services.hub import Hub
@@ -78,6 +79,9 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
 
     for module in (health, setup, auth, audit_log, devices, agent, alerts, energy, settings_router):
         app.include_router(module.router)
+    if settings.simulator_enabled:
+        log.warning("SIMULATOR_ENABLED=true: simulated devices and mock rigs are allowed")
+        app.include_router(simulator_router.router)
     if settings.test_helpers_enabled:
         log.warning("TEST_HELPERS_ENABLED=true: test helper endpoints are mounted")
         app.include_router(test_helpers.router)

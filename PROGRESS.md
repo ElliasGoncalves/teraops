@@ -14,7 +14,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 7 | Alerts | done |
 | 8 | Energy | done |
 | 9 | HiveOS | done |
-| 10 | Simulator and end-to-end | pending |
+| 10 | Simulator and end-to-end | done |
 | 11 | Hardening and docs | pending |
 | 12 | Final report | pending |
 
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 10: simulator container, remove-simulated (CLI + API), smoke test, real Windows agent in dry-run.
+Block 11: hardening (security review, secrets scan), docs: security, deploy, runbook, roadmap.
 
 ## Known issues
 

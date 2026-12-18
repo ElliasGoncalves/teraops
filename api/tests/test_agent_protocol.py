@@ -424,3 +424,35 @@ def test_pairing_code_status_reports_use(env):
     assert data["used_at"] and data["device_id"] == paired["device_id"]
     assert "code" not in data
     assert env.tc.get("/v1/devices/pairing-codes/pair_missing").status_code == 404
+
+
+async def test_result_arriving_during_send_is_kept(app):
+    """A fast agent can answer before dispatch() resumes after hub.send(); the result must not be lost."""
+    from teraops.models import Command, Device
+    from teraops.routers.agent import handle_result
+    from teraops.schemas import ResultMessage
+    from teraops.services import devices as svc
+
+    async with app.state.db.sessionmaker() as db:
+        db.add(Device(id="dev_00000000000000000042", name="fast", device_type="server", os="linux"))
+        await db.commit()
+
+    async def instant_send(device_id, message):
+        import base64
+        import json as _json
+
+        body = _json.loads(base64.urlsafe_b64decode(message["payload"] + "=="))
+        async with app.state.db.sessionmaker() as other:
+            device = await other.get(Device, device_id)
+            await handle_result(other, device, ResultMessage(command_id=body["id"], status="succeeded", dry_run=True,
+                                                             message="would run: nvidia-smi"))
+        return True
+
+    app.state.hub.send = instant_send
+    async with app.state.db.sessionmaker() as db:
+        device = await db.get(Device, "dev_00000000000000000042")
+        cmd = await svc.dispatch(app, db, device, "reboot", {}, user_id="usr_x", user_name="admin", ip="127.0.0.1")
+    async with app.state.db.sessionmaker() as db:
+        stored = await db.get(Command, cmd.id)
+    assert stored.status == "dry_run" and stored.finished_at is not None
+    assert cmd.status == "dry_run"

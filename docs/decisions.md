@@ -167,3 +167,22 @@ Without `HIVEOS_API_TOKEN` and `HIVEOS_FARM_ID`, HiveOS is disabled, unless `SIM
 case two mock rigs (`rig-1`, `rig-2`) are created and flagged simulated. Reason: a production install never shows
 fake rigs, while the dev stack exercises the whole rig path. Rig power is the GPU power reported by HiveOS plus
 the rig baseline (40 W).
+
+## D-35 Simulator is a protocol-level fake agent in Python
+The simulator pairs through a simulator-only endpoint (`SIMULATOR_TOKEN`, mounted only with
+`SIMULATOR_ENABLED=true`) that issues pairing codes flagged simulated, then uses the normal pairing and
+WebSocket protocol, verifies Ed25519 signatures and nonces, and answers every command as dry-run. Reason: it
+exercises the same server code paths as the real agent, and simulated devices can never be confused with real
+ones.
+
+## D-36 Commands are committed before they are sent
+`dispatch` commits the command row (status `pending`) and the "requested" audit entry before sending it, then
+marks it `sent` only if no result has arrived yet. Reason: the smoke test found that a fast agent could answer
+before the row was committed, and the result was dropped.
+
+## D-37 Smoke test runs on its own throw-away stack
+`scripts/smoke-test.ps1` uses compose project `teraops-smoke` on ports 17950/17951 with freshly generated
+secrets in `.runtime/` (gitignored), `TEST_HELPERS_ENABLED=true` and `COOKIE_SECURE=false` (plain HTTP on
+localhost), and removes containers, volumes, secrets and agent state at the end. Reason: it never touches the
+main stack's data, and nothing secret outlives the run. The real agent is paired with the default config
+(dry-run, every action disabled), started with `--dry-run`, and is sent no actions.

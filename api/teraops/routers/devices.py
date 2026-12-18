@@ -188,6 +188,19 @@ async def update_device(
     return ok(svc.to_public(request.app, device, detail=True))
 
 
+@router.delete("/devices/simulated")
+async def remove_simulated_devices(
+    request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    await consume_step_up(request, db, auth, "remove_simulated", "fleet")
+    ids = await svc.remove_simulated(request.app, db)
+    await audit.record(db, action="remove_simulated", result="success", actor_id=auth.user.id,
+                       actor_name=auth.user.username, target="fleet", ip=auth.ip,
+                       details={"removed": len(ids)}, commit=False)
+    await db.commit()
+    return ok({"removed": len(ids)})
+
+
 @router.delete("/devices/{device_id}")
 async def remove_device(
     device_id: str, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)

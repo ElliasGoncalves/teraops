@@ -120,6 +120,22 @@ services:
       api:
         condition: service_healthy
 
+  # Dev only: fake devices speaking the agent protocol. Needs SIMULATOR_ENABLED=true for the api.
+  simulator:
+    build: ./simulator
+    image: teraops-simulator:0.1.0
+    profiles: [simulator]
+    <<: [*restart, *logging]
+    environment:
+      TERAOPS_API_URL: http://api:8000
+      SIMULATOR_TOKEN: ${SIMULATOR_TOKEN:-}
+    volumes:
+      - simdata:/data
+    networks: [internal]
+    depends_on:
+      api:
+        condition: service_healthy
+
   grafana:
     image: grafana/grafana:11.4.0
     profiles: [grafana]
@@ -157,3 +173,4 @@ volumes:
   promdata:
   amdata:
   grafanadata:
+  simdata:
