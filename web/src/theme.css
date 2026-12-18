@@ -155,6 +155,9 @@ input, select, textarea {
   background: var(--surface-2); color: var(--text-primary); font: inherit;
 }
 input:focus, select:focus { border-color: var(--accent); outline: none; }
+input[aria-invalid="true"] { border-color: var(--critical); }
+.field-error { display: block; color: #ffb4b4; font-size: 0.8rem; margin-top: 4px; }
+.field-error::before { content: "▲ "; color: var(--critical); }
 input[type="checkbox"] { width: auto; }
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;

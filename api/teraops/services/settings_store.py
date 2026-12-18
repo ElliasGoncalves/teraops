@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, Field, ValidationInfo, field_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Setting
@@ -16,6 +16,14 @@ class Tariff(BaseModel):
     effective_per_kwh: float = Field(default=0.252, ge=0, le=10)
     supply_per_kwh: float | None = Field(default=None, ge=0, le=10)
     delivery_per_kwh: float | None = Field(default=None, ge=0, le=10)
+
+    @field_validator("supply_per_kwh", "delivery_per_kwh", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: Any) -> Any:
+        # Forms send "" for an empty optional number: treat it as "not set".
+        if isinstance(value, str) and value.strip() == "":
+            return None
+        return value
 
     def rate(self) -> float:
         if self.supply_per_kwh is not None and self.delivery_per_kwh is not None:
@@ -30,11 +38,13 @@ class Thresholds(BaseModel):
     disk_used_percent: float = Field(default=85, ge=50, le=99)
     memory_used_percent: float = Field(default=90, ge=50, le=99)
 
-    @model_validator(mode="after")
-    def _ordered(self) -> "Thresholds":
-        if self.gpu_temp_critical <= self.gpu_temp_warning:
-            raise ValueError("gpu_temp_critical must be above gpu_temp_warning")
-        return self
+    @field_validator("gpu_temp_critical")
+    @classmethod
+    def _ordered(cls, value: float, info: ValidationInfo) -> float:
+        warning = info.data.get("gpu_temp_warning")
+        if warning is not None and value <= warning:
+            raise ValueError("Must be above the GPU temperature warning")
+        return value
 
 
 class General(BaseModel):
@@ -48,7 +58,7 @@ class General(BaseModel):
         try:
             ZoneInfo(value)
         except Exception:  # ZoneInfoNotFoundError is a KeyError, which pydantic would not wrap
-            raise ValueError("unknown time zone") from None
+            raise ValueError("Unknown time zone: use an IANA name such as America/New_York") from None
         return value
 
 

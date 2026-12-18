@@ -10,6 +10,15 @@ interface Status {
   allowed_here: boolean;
 }
 
+/** The browser's IANA time zone, or UTC when it cannot be read. */
+export function browserTimeZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}
+
 interface Start {
   enrolment_token: string;
   totp_secret: string;
@@ -19,12 +28,13 @@ interface Start {
 /** First run: create the admin, enrol TOTP, show the recovery codes once. */
 export function Setup() {
   const navigate = useNavigate();
-  const { setUser } = useAuth();
+  const { setUser, refresh } = useAuth();
   const [status, setStatus] = useState<Status | null>(null);
   const [step, setStep] = useState<"account" | "totp" | "codes">("account");
   const [username, setUsername] = useState("admin");
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
+  const [timezone, setTimezone] = useState(browserTimeZone);
   const [start, setStart] = useState<Start | null>(null);
   const [qr, setQr] = useState<string>("");
   const [code, setCode] = useState("");
@@ -69,6 +79,7 @@ export function Setup() {
       const data = await api.post<{ user: User; recovery_codes: string[] }>("/v1/setup/complete", {
         enrolment_token: start.enrolment_token,
         totp_code: code,
+        timezone: timezone.trim() || "UTC",
       });
       setCodes(data.recovery_codes);
       setPendingUser(data.user);
@@ -84,6 +95,7 @@ export function Setup() {
 
   function finish() {
     setUser(pendingUser);
+    void refresh();
     navigate("/", { replace: true });
   }
 
@@ -138,6 +150,10 @@ export function Setup() {
               <span>Repeat password</span>
               <input type="password" value={confirm} onChange={(e) => setConfirm(e.target.value)} minLength={12}
                 autoComplete="new-password" required />
+            </label>
+            <label className="field">
+              <span>Timezone for daily and monthly energy totals</span>
+              <input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="UTC" maxLength={64} />
             </label>
             {error && <div className="error-box" role="alert">{error}</div>}
             <button className="btn primary block" style={{ marginTop: 12 }} disabled={busy}>Continue</button>

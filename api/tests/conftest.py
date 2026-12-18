@@ -92,13 +92,15 @@ def csrf_headers(c: httpx.AsyncClient) -> dict[str, str]:
     return {"X-CSRF-Token": c.cookies.get("teraops_csrf", "")}
 
 
-async def run_setup(c: httpx.AsyncClient, clock: TotpClock, username: str = "admin") -> dict:
+async def run_setup(c: httpx.AsyncClient, clock: TotpClock, username: str = "admin",
+                    timezone: str | None = None) -> dict:
     r = await c.post("/v1/setup/start", json={"username": username, "password": PASSWORD})
     assert r.status_code == 200, r.text
     start = r.json()["data"]
     r = await c.post(
         "/v1/setup/complete",
-        json={"enrolment_token": start["enrolment_token"], "totp_code": clock.code(start["totp_secret"])},
+        json={"enrolment_token": start["enrolment_token"], "totp_code": clock.code(start["totp_secret"]),
+              **({"timezone": timezone} if timezone else {})},
     )
     assert r.status_code == 200, r.text
     data = r.json()["data"]

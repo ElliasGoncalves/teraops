@@ -12,6 +12,11 @@ D-02):
   for lists. Lists accept `limit` and `cursor`.
 - **Error envelope**: `{"error": {"code", "message", "request_id", "retryable", "details"?}}`. Messages are
   fixed and safe: no stack traces, no secrets. `429` always carries `Retry-After`.
+- **Validation details**: a `VALIDATION_ERROR` lists every rejected field as
+  `details: [{"field": "supply_per_kwh", "issue": "greater_than_equal", "message": "Input should be greater than or equal to 0"}]`.
+  `field` is the dotted path inside the request body (`power_source_config.mock_watts`, `tags.0`), `issue` a
+  stable machine code and `message` human-readable text for showing next to the field. With exactly one detail,
+  the top-level `message` becomes `"<field>: <message>"` instead of the generic "Invalid request".
 - **Request ids**: every response has `X-Request-ID` (`req_...`); a client value is echoed when valid.
 - **Timestamps**: ISO 8601 UTC with `Z`.
 - **Ids**: typed prefixes: `usr_`, `ses_`, `stp_`, `rcv_`, `aud_`, `dev_`, `pair_`, `cmd_`, `alr_`, `psh_`.
@@ -49,7 +54,7 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | GET | `/health`, `/v1/health` | none | Liveness and database status |
 | GET | `/v1/setup/status` | none | `setup_required`, `allowed_here` |
 | POST | `/v1/setup/start` | local only | Validate username/password, return TOTP secret and enrolment token |
-| POST | `/v1/setup/complete` | local only | Verify TOTP, create admin, return recovery codes once, sign in |
+| POST | `/v1/setup/complete` | local only | Verify TOTP, create admin, return recovery codes once, sign in. Optional `timezone` (the browser's IANA zone) becomes the energy timezone; invalid or missing means UTC |
 
 ### Auth
 
@@ -59,7 +64,8 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | POST | `/v1/auth/logout` | End the session |
 | GET | `/v1/auth/me` | Current user, remaining recovery codes |
 | POST | `/v1/auth/step-up` | Issue a single-use step-up token |
-| GET | `/v1/auth/sessions` | Active sessions |
+| GET | `/v1/auth/security` | `recovery_codes_left`, `recovery_codes_total`, `active_sessions` |
+| GET | `/v1/auth/sessions` | Active sessions, each with the raw `user_agent` and a short `device_label` ("Edge on Windows") |
 | DELETE | `/v1/auth/sessions/{id}` | Revoke a session |
 | POST | `/v1/auth/sessions/revoke-others` | Revoke every other session |
 | POST | `/v1/auth/recovery-codes` | Regenerate recovery codes (step-up `regenerate_recovery_codes`) |
@@ -129,8 +135,12 @@ only. Subscriptions the push service reports as gone (404/410) are deleted. Only
 
 Energy per device = GPU power + CPU package power (RAPL) + baseline watts, or a smart plug reading. Readings are
 integrated with the trapezoid rule; gaps longer than 60 s count as 60 s, so an offline device does not
-accumulate energy. Days are local days in the configured timezone. The projection is month kWh / elapsed days ×
-days in month. The rate is supply + delivery when both are set, otherwise the effective rate (default 0.252 USD).
+accumulate energy. Days are local days in the configured timezone. The month projection, per device, is energy so
+far this month + average power over the measured time this month × real hours left in the month (DST-aware), so
+days without data do not dilute it; with less than one measured hour it is `null` ("not enough data"). The fleet
+projection is the sum of the device projections plus the energy so far of devices without enough data, and `null`
+while no device has an hour of data. Tariff fields `supply_per_kwh` and `delivery_per_kwh` accept `null` or `""`
+for "not set". The rate is supply + delivery when both are set, otherwise the effective rate (default 0.252 USD).
 
 ### HiveOS
 

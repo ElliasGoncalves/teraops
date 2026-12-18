@@ -17,6 +17,11 @@ Status of the TeraOps build, block by block. Update after every block.
 | 10 | Simulator and end-to-end | done |
 | 11 | Hardening and docs | done |
 | 12 | Final report | done |
+| 13 | Fix-up 1: backend fixes (tariff, field errors, projection, recovery codes, sessions, setup timezone) | done |
+| 14 | Fix-up 1: GPU power limit is temporary, command results in dialogs, GPU service labels | todo |
+| 15 | Fix-up 1: update descriptions and source column | todo |
+| 16 | Fix-up 1: web layout and charts | todo |
+| 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | todo |
 
 ## Preflight results (Block 0)
 
@@ -26,7 +31,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-All blocks are done. Remaining manual steps are listed in REPORT.md (setup, push over HTTPS, agents on other machines, server move).
+Fix-up round 1 (from the first real-browser review): blocks 13-17, then all suites, smoke test, REPORT.md.
 
 ## Known issues
 

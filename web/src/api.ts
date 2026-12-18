@@ -1,10 +1,16 @@
 // Small client for the TeraOps API: envelope handling, CSRF header, step-up header.
 
+export interface FieldIssue {
+  field: string;
+  issue: string;
+  message?: string;
+}
+
 export class ApiError extends Error {
   status: number;
   code: string;
   retryAfter?: number;
-  details?: { field: string; issue: string }[];
+  details?: FieldIssue[];
 
   constructor(status: number, code: string, message: string, retryAfter?: number, details?: ApiError["details"]) {
     super(message);
@@ -91,4 +97,18 @@ export async function stepUp(password: string, totpCode: string, action: string,
     target,
   });
   return data.step_up_token;
+}
+
+/** Field-level messages from a validation error, keyed by field path ("supply_per_kwh", "tags.0"). */
+export function fieldErrors(err: unknown): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (err instanceof ApiError && err.details) {
+    for (const d of err.details) if (!(d.field in out)) out[d.field] = d.message || d.issue;
+  }
+  return out;
+}
+
+/** Empty or blank form text becomes null; anything else a number (NaN is left for the API to reject). */
+export function numberOrNull(value: string): number | null {
+  return value.trim() === "" ? null : Number(value);
 }

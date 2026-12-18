@@ -34,6 +34,7 @@ def build_summary(devices: list[Device], rows: list[EnergyDaily], online: dict[s
     per_day = dict.fromkeys(days, 0.0)
     today: dict[str, float] = {}
     month: dict[str, float] = {}
+    measured: dict[str, float] = {}
     for row in rows:
         if row.day in per_day:
             per_day[row.day] += row.kwh
@@ -41,12 +42,15 @@ def build_summary(devices: list[Device], rows: list[EnergyDaily], online: dict[s
             today[row.device_id] = today.get(row.device_id, 0.0) + row.kwh
         if row.day.startswith(period.month_prefix):
             month[row.device_id] = month.get(row.device_id, 0.0) + row.kwh
+            measured[row.device_id] = measured.get(row.device_id, 0.0) + (row.seconds or 0.0)
+    hours_left = energy.hours_left_in_month(at, timezone)
 
     items = []
     for d in devices:
         is_on = online.get(d.id, False)
         current = (d.last_metrics or {}).get("power_w") if is_on else None
         m_kwh = month.get(d.id, 0.0)
+        projection = energy.project_month(m_kwh, measured.get(d.id, 0.0), hours_left)
         items.append({
             "device_id": d.id,
             "name": d.name,
@@ -59,13 +63,20 @@ def build_summary(devices: list[Device], rows: list[EnergyDaily], online: dict[s
             "today_cost": _r(today.get(d.id, 0.0) * rate, 2),
             "month_kwh": _r(m_kwh),
             "month_cost": _r(m_kwh * rate, 2),
-            "projection_kwh": _r(energy.project_month(m_kwh, period)),
+            "measured_hours": round(measured.get(d.id, 0.0) / 3600.0, 2),
+            "projection_kwh": None if projection is None else _r(projection),
+            "projection_cost": None if projection is None else _r(projection * rate, 2),
         })
     items.sort(key=lambda i: (-i["month_kwh"], i["name"]))
     current_w = sum(i["current_w"] or 0 for i in items)
     today_kwh = sum(today.values())
     month_kwh = sum(month.values())
-    projection = energy.project_month(month_kwh, period)
+    # Fleet projection: each device's own projection, plus the energy so far of devices without enough data.
+    # None while no device has an hour of data this month.
+    projected = [i["projection_kwh"] for i in items if i["projection_kwh"] is not None]
+    projection = None
+    if projected:
+        projection = sum(projected) + sum(i["month_kwh"] for i in items if i["projection_kwh"] is None)
     return {
         "currency": currency,
         "rate_per_kwh": rate,
@@ -76,8 +87,9 @@ def build_summary(devices: list[Device], rows: list[EnergyDaily], online: dict[s
             "today_cost": _r(today_kwh * rate, 2),
             "month_kwh": _r(month_kwh),
             "month_cost": _r(month_kwh * rate, 2),
-            "projection_kwh": _r(projection),
-            "projection_cost": _r(projection * rate, 2),
+            "projection_kwh": None if projection is None else _r(projection),
+            "projection_cost": None if projection is None else _r(projection * rate, 2),
+            "hours_left_in_month": round(hours_left, 2),
         },
         "devices": items,
         "days": [{"day": day, "kwh": _r(kwh), "cost": _r(kwh * rate, 2)} for day, kwh in per_day.items()],

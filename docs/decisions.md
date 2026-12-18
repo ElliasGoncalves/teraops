@@ -198,3 +198,25 @@ With shell access to the server, `python -m teraops.cli reset-admin --yes` delet
 recovery codes and push subscriptions, keeping devices, history and the audit log; `/setup` reopens (local
 only). Reason: a lost phone plus lost recovery codes must not mean re-installing; shell access on the server is
 already full control.
+
+## D-41 Month projection from measured average power
+Projection = energy so far this month + (energy so far / measured hours) x real hours left in the month, per
+device; below one measured hour it is "not enough data". The fleet value sums the device projections. Reason: the
+old rule spread the energy over every elapsed day, including days before TeraOps ran, and showed about $0.19 for
+a month while 2.2 kW was running.
+
+## D-42 Validation errors name the field and carry a message
+Every `VALIDATION_ERROR` detail has `field` (dotted body path), `issue` (stable code) and `message` (human text);
+a single-field error also replaces the generic top-level message. The web app shows the message under the input.
+Reason: "Invalid request" under the tariff form hid that the rejected field was the timezone saved by the same
+button.
+
+## D-43 User agent labels from a small ordered rule list
+Sessions get a `device_label` ("Edge on Windows", "Safari on iPhone") from a dozen ordered regular expressions in
+`teraops/useragent.py`; the raw string stays available. Reason: no parser dependency is needed for a list that
+only has to tell one's own browsers apart, and wrong labels are harmless because the raw string is kept.
+
+## D-44 Setup stores the browser's time zone
+`/setup` pre-fills the timezone from `Intl.DateTimeFormat().resolvedOptions().timeZone` (editable) and the API
+stores it as the energy timezone when it is a valid IANA name, else UTC. Reason: daily and monthly totals are
+right from the first day without a trip to Settings.

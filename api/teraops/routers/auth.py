@@ -6,10 +6,10 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from .. import audit
+from .. import audit, useragent
 from ..config import Settings
 from ..db import now
 from ..deps import (
@@ -175,6 +175,21 @@ async def me(auth: AuthContext = Depends(require_user), db: AsyncSession = Depen
     return ok({"user": user_public(auth.user), "session_id": auth.session.id, "recovery_codes_left": remaining})
 
 
+@router.get("/security")
+async def security(auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)):
+    """Account security summary for the Settings page."""
+    codes = (await db.scalars(select(RecoveryCode).where(RecoveryCode.user_id == auth.user.id))).all()
+    sessions = await db.scalar(
+        select(func.count()).select_from(Session)
+        .where(Session.user_id == auth.user.id, Session.revoked_at.is_(None), Session.expires_at > now())
+    )
+    return ok({
+        "recovery_codes_left": sum(1 for c in codes if c.used_at is None),
+        "recovery_codes_total": len(codes),
+        "active_sessions": sessions or 0,
+    })
+
+
 @router.post("/step-up")
 async def step_up(
     body: StepUpIn, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
@@ -225,6 +240,7 @@ async def list_sessions(auth: AuthContext = Depends(require_user), db: AsyncSess
                 "id": s.id,
                 "ip": s.ip,
                 "user_agent": s.user_agent,
+                "device_label": useragent.describe(s.user_agent),
                 "created_at": iso(s.created_at),
                 "last_seen_at": iso(s.last_seen_at),
                 "expires_at": iso(s.expires_at),

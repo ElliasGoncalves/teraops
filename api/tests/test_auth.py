@@ -326,3 +326,48 @@ async def test_web_proxy_forwards_the_client_address(clock):
     assert ip_for("172.29.79.10", "6.6.6.6, 172.29.79.1") == "172.29.79.1"  # rightmost untrusted hop
     assert ip_for("172.29.79.1", "127.0.0.1") == "172.29.79.1"            # host via published port: no spoofing
     assert ip_for("192.168.1.50", "127.0.0.1") == "192.168.1.50"
+
+
+# --- Account security summary, session labels, setup timezone ---
+
+
+async def test_security_summary_counts_unused_recovery_codes(client, clock, admin):
+    r = await client.get("/v1/auth/security")
+    assert r.status_code == 200, r.text
+    assert r.json()["data"] == {"recovery_codes_left": 10, "recovery_codes_total": 10, "active_sessions": 1}
+    await client.post("/v1/auth/logout", headers=csrf_headers(client))
+    r = await client.post("/v1/auth/login", headers=csrf_headers(client),
+                          json={"username": "admin", "password": PASSWORD, "recovery_code": admin["recovery_codes"][0]})
+    assert r.status_code == 200, r.text
+    data = (await client.get("/v1/auth/security")).json()["data"]
+    assert data["recovery_codes_left"] == 9 and data["recovery_codes_total"] == 10
+
+
+async def test_security_summary_requires_login(client):
+    assert (await client.get("/v1/auth/security")).status_code == 401
+
+
+async def test_sessions_carry_a_readable_device_label(app, clock):
+    edge = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) "
+            "Chrome/157.0.0.0 Safari/537.36 Edg/157.0.0.0")
+    async with client_for(app) as c:
+        c.headers["User-Agent"] = edge
+        await run_setup(c, clock)
+        sessions = (await c.get("/v1/auth/sessions")).json()["data"]
+    assert sessions[0]["device_label"] == "Edge on Windows"
+    assert sessions[0]["user_agent"] == edge
+
+
+async def test_setup_stores_the_browser_timezone(app, clock):
+    async with client_for(app) as c:
+        data = await run_setup(c, clock, timezone="America/New_York")
+        assert data["timezone"] == "America/New_York"
+        assert (await c.get("/v1/settings")).json()["data"]["general"]["timezone"] == "America/New_York"
+    assert app.state.energy.timezone == "America/New_York"
+
+
+async def test_setup_falls_back_to_utc_for_an_unknown_timezone(app, clock):
+    async with client_for(app) as c:
+        data = await run_setup(c, clock, timezone="Not/AZone")
+        assert data["timezone"] == "UTC"
+        assert (await c.get("/v1/settings")).json()["data"]["general"]["timezone"] == "UTC"

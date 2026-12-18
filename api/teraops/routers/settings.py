@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
 from ..deps import AuthContext, get_db, require_user, settings_of
-from ..envelope import ApiError, iso, ok
+from ..envelope import ApiError, iso, ok, validation_details
 from ..models import Device, PushSubscription
 from ..services import settings_store
 
@@ -59,8 +59,7 @@ async def update_settings(
     try:
         updated = await settings_store.set_section(db, section, values)
     except ValidationError as exc:
-        details = [{"field": ".".join(str(p) for p in e["loc"]) or section, "issue": e["type"]} for e in exc.errors()]
-        raise ApiError("VALIDATION_ERROR", details=details) from None
+        raise ApiError("VALIDATION_ERROR", details=validation_details(exc.errors(), section)) from None
     after = updated.model_dump()
     changed = {k: {"from": before.get(k), "to": v} for k, v in after.items() if before.get(k) != v}
     await audit.record(db, action="settings_update", result="success", actor_id=auth.user.id,

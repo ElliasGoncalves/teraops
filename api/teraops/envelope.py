@@ -56,6 +56,43 @@ DEFAULT_MESSAGES = {
 
 RETRYABLE = {"RATE_LIMITED", "SERVICE_UNAVAILABLE", "INTERNAL_ERROR", "BAD_GATEWAY"}
 
+# Human-readable text for detail issues raised by our own code (pydantic errors carry their own message).
+ISSUE_MESSAGES = {
+    "unknown_field": "Unknown field",
+    "invalid": "Invalid value",
+    "too_weak": "Password is too weak",
+    "invalid_tag": "Tags may use lowercase letters, digits, '.', '_' and '-' (up to 32 characters)",
+    "out_of_range": "Value is out of range",
+    "too_long": "Value is too long",
+    "not_integer": "Must be a whole number",
+    "unknown_gpu": "Unknown GPU",
+    "not_allowed": "Not allowed on this device",
+    "unknown_action": "Unknown action",
+    "unknown_metric": "Unknown metric",
+    "unknown_range": "Unknown time range",
+}
+
+
+def _clean_message(msg: str) -> str:
+    # Pydantic prefixes custom validator messages with "Value error, ".
+    for prefix in ("Value error, ", "Assertion failed, "):
+        if msg.startswith(prefix):
+            msg = msg[len(prefix):]
+    return msg[:200]
+
+
+def validation_details(errors: list[dict[str, Any]], default_field: str = "(body)") -> list[dict[str, str]]:
+    """Turn pydantic errors into [{"field", "issue", "message"}], the field as a dotted path."""
+    details = []
+    for e in errors[:20]:
+        loc = [str(p) for p in e.get("loc", ()) if p not in ("body", "query", "path")]
+        details.append({
+            "field": ".".join(loc)[:200] or default_field,
+            "issue": str(e.get("type", "invalid"))[:100],
+            "message": _clean_message(str(e.get("msg") or "Invalid value")),
+        })
+    return details
+
 
 class ApiError(Exception):
     def __init__(
@@ -113,7 +150,15 @@ def _error_response(request: Request, err: ApiError) -> JSONResponse:
         "retryable": err.code in RETRYABLE,
     }
     if err.details:
-        body["details"] = err.details[:50]
+        details = []
+        for d in err.details[:50]:
+            d = dict(d)
+            d.setdefault("message", ISSUE_MESSAGES.get(d.get("issue", ""), "Invalid value"))
+            details.append(d)
+        body["details"] = details
+        # A single field error is more useful than the generic text.
+        if err.code == "VALIDATION_ERROR" and err.message == DEFAULT_MESSAGES["VALIDATION_ERROR"] and len(details) == 1:
+            body["message"] = f"{details[0]['field']}: {details[0]['message']}"
     headers = dict(err.headers)
     if err.code == "RATE_LIMITED":
         headers.setdefault("Retry-After", "60")
@@ -145,11 +190,7 @@ def install(app: FastAPI) -> None:
 
     @app.exception_handler(RequestValidationError)
     async def validation_handler(request: Request, exc: RequestValidationError):
-        details = []
-        for e in exc.errors()[:20]:
-            loc = [str(p) for p in e.get("loc", ()) if p not in ("body", "query", "path")]
-            details.append({"field": "/".join(loc)[:200] or "(body)", "issue": str(e.get("type", "invalid"))[:100]})
-        return _error_response(request, ApiError("VALIDATION_ERROR", details=details))
+        return _error_response(request, ApiError("VALIDATION_ERROR", details=validation_details(exc.errors())))
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error_handler(request: Request, exc: StarletteHTTPException):

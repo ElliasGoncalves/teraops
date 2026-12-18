@@ -7,7 +7,7 @@ import json
 import time
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -17,6 +17,7 @@ from ..deps import check_origin, client_ip, get_db, settings_of
 from ..envelope import ApiError, new_id, ok
 from ..models import User
 from ..security import crypto, ratelimit
+from ..services import settings_store
 from .auth import create_session, replace_recovery_codes, set_session_cookies, user_public
 
 router = APIRouter(prefix="/v1/setup", tags=["setup"])
@@ -54,6 +55,8 @@ class StartIn(BaseModel):
 class CompleteIn(BaseModel):
     enrolment_token: str = Field(min_length=10, max_length=2048)
     totp_code: str = Field(min_length=6, max_length=12)
+    # The browser's IANA time zone, stored as the energy timezone. Invalid or missing falls back to UTC.
+    timezone: str | None = Field(default=None, max_length=64)
 
 
 async def _guard(request: Request, db: AsyncSession) -> None:
@@ -128,10 +131,21 @@ async def complete(body: CompleteIn, request: Request, db: AsyncSession = Depend
         await db.rollback()
         raise ApiError("CONFLICT", "Setup is already complete")
     codes = await replace_recovery_codes(db, user)
+    timezone = "UTC"
+    if body.timezone:
+        try:
+            timezone = settings_store.General(timezone=body.timezone).timezone
+        except ValidationError:
+            timezone = "UTC"
+    await settings_store.set_section(db, "general", {"timezone": timezone})
     session, token = await create_session(db, settings, user, request)
     await audit.record(db, action="setup_admin_created", result="success", actor_id=user.id,
                        actor_name=user.username, ip=client_ip(request), commit=False)
     await db.commit()
-    response = ok({"user": user_public(user), "recovery_codes": codes, "session_id": session.id})
+    energy_meter = getattr(request.app.state, "energy", None)
+    if energy_meter is not None:
+        energy_meter.timezone = timezone
+    response = ok({"user": user_public(user), "recovery_codes": codes, "session_id": session.id,
+                   "timezone": timezone})
     set_session_cookies(response, settings, token)
     return response

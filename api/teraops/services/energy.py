@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any, Protocol
 from zoneinfo import ZoneInfo
 
@@ -142,9 +142,26 @@ def period_for(now: datetime, timezone: str) -> Period:
     )
 
 
-def project_month(month_kwh: float, period: Period) -> float:
-    """Linear projection: energy so far divided by elapsed days, times the days in the month."""
-    elapsed_days = (period.day_of_month - 1) + period.fraction_of_today
-    if elapsed_days <= 0:
-        return month_kwh
-    return month_kwh / elapsed_days * period.days_in_month
+# Less measured time than this gives no projection ("not enough data").
+MIN_PROJECTION_SECONDS = 3600.0
+
+
+def hours_left_in_month(now: datetime, timezone: str) -> float:
+    """Real hours from now to local midnight starting the next month (DST-aware: computed in UTC)."""
+    tz = ZoneInfo(timezone)
+    local = now.astimezone(tz)
+    year, month = (local.year + 1, 1) if local.month == 12 else (local.year, local.month + 1)
+    end = datetime(year, month, 1, tzinfo=tz)
+    return max(0.0, (end.astimezone(UTC) - now.astimezone(UTC)).total_seconds() / 3600.0)
+
+
+def project_month(month_kwh: float, measured_seconds: float, hours_left: float) -> float | None:
+    """Energy so far this month + average power over the measured time x hours left in the month.
+
+    Only measured time counts, so days without data (device off, TeraOps not running yet) do not dilute the
+    average. Returns None when less than an hour has been measured.
+    """
+    if measured_seconds < MIN_PROJECTION_SECONDS:
+        return None
+    average_kw = month_kwh / (measured_seconds / 3600.0)
+    return month_kwh + average_kw * hours_left

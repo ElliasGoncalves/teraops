@@ -13,8 +13,10 @@ export interface EnergySummary {
     today_cost: number;
     month_kwh: number;
     month_cost: number;
-    projection_kwh: number;
-    projection_cost: number;
+    /** null until at least an hour of data exists this month. */
+    projection_kwh: number | null;
+    projection_cost: number | null;
+    hours_left_in_month: number;
   };
   devices: {
     device_id: string;
@@ -26,7 +28,9 @@ export interface EnergySummary {
     today_kwh: number;
     month_kwh: number;
     month_cost: number;
-    projection_kwh: number;
+    measured_hours: number;
+    projection_kwh: number | null;
+    projection_cost: number | null;
   }[];
   days: { day: string; kwh: number; cost: number }[];
 }
@@ -79,7 +83,14 @@ export function Energy() {
         <div className="tile"><div className="label">Now</div><div className="value">{watts(t.current_w)}</div></div>
         <div className="tile"><div className="label">Today</div><div className="value">{money(t.today_cost, c)}</div><div className="sub">{kwh(t.today_kwh)}</div></div>
         <div className="tile"><div className="label">This month</div><div className="value">{money(t.month_cost, c)}</div><div className="sub">{kwh(t.month_kwh)}</div></div>
-        <div className="tile"><div className="label">Month projection</div><div className="value">{money(t.projection_cost, c)}</div><div className="sub">{kwh(t.projection_kwh)}</div></div>
+        <div className="tile" title="Energy so far this month + average power over the measured time × hours left in the month">
+          <div className="label">Month projection</div>
+          {t.projection_cost === null || t.projection_kwh === null ? (
+            <><div className="value muted">–</div><div className="sub">not enough data (needs 1 h)</div></>
+          ) : (
+            <><div className="value">{money(t.projection_cost, c)}</div><div className="sub">{kwh(t.projection_kwh)}</div></>
+          )}
+        </div>
       </div>
       <section className="card section">
         <h2>Last 30 days</h2>
@@ -101,7 +112,9 @@ export function Energy() {
                   <td className="num">{kwh(d.today_kwh)}</td>
                   <td className="num">{kwh(d.month_kwh)}</td>
                   <td className="num">{money(d.month_cost, c)}</td>
-                  <td className="num">{kwh(d.projection_kwh)}</td>
+                  <td className="num">{d.projection_kwh === null
+                    ? <span className="muted small" title={`${d.measured_hours} h measured this month`}>not enough data</span>
+                    : kwh(d.projection_kwh)}</td>
                   <td className="small">{d.power_source === "smart_plug" ? "smart plug" : "estimate"}</td>
                 </tr>
               ))}
