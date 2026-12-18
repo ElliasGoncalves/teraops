@@ -75,6 +75,7 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | Method | Path | Step-up | Purpose |
 |---|---|---|---|
 | POST | `/v1/devices/pairing-codes` | | Create a pairing code (15 minutes, single use) with install commands |
+| GET | `/v1/devices/pairing-codes/{id}` | | Whether the code was used, and by which device |
 | GET | `/v1/devices` | | Device cards: online, summary, updates, active alerts |
 | GET | `/v1/devices/{id}` | | Detail: latest metrics, capabilities, inventory, updates |
 | PATCH | `/v1/devices/{id}` | | Rename, type, tags, baseline watts |
@@ -99,6 +100,24 @@ Actions and parameters:
 History metrics: `cpu`, `cpu_temperature`, `memory`, `disk`, `network_rx`, `network_tx`, `gpu_temperature`,
 `gpu_power`, `gpu_utilization`, `gpu_vram`, `power`, `hashrate`. Ranges: `1h`, `24h`, `7d`, `30d`. Each
 metric maps to a fixed PromQL template; the browser never sends PromQL.
+
+### Alerts and push
+
+| Method | Path | Auth | Purpose |
+|---|---|---|---|
+| POST | `/v1/alerts/webhook` | `Authorization: Bearer <ALERTMANAGER_WEBHOOK_TOKEN>` | Alertmanager receiver |
+| GET | `/v1/alerts?status=firing\|resolved\|all&device_id=` | session | Alert list, newest first, paginated |
+| GET | `/v1/alerts/summary` | session | `firing`, `unacknowledged`, `by_severity` |
+| POST | `/v1/alerts/{id}/ack` | session | Acknowledge (audited) |
+| GET | `/v1/push/public-key` | session | VAPID public key and whether push is enabled |
+| POST | `/v1/push/subscriptions` | session | Register a browser subscription (`endpoint` must be HTTPS) |
+| POST | `/v1/push/subscriptions/remove` | session | Remove a subscription by endpoint |
+| POST | `/v1/push/test` | session | Send a test notification to every subscription |
+
+An alert is identified by its Alertmanager fingerprint. A firing notification for a fingerprint that is already
+stored as firing only refreshes it, so one incident produces one push. Resolution closes the alert; a later
+firing of the same fingerprint is a new alert. New alerts are pushed; resolutions are pushed for critical alerts
+only. Subscriptions the push service reports as gone (404/410) are deleted. Only known labels are stored.
 
 ## Agent protocol
 

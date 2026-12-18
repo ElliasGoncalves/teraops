@@ -11,7 +11,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 4 | Devices and agent protocol | done |
 | 5 | Go agent | done |
 | 6 | Web PWA | done |
-| 7 | Alerts | pending |
+| 7 | Alerts | done |
 | 8 | Energy | pending |
 | 9 | HiveOS | pending |
 | 10 | Simulator and end-to-end | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 7: alerts (Alertmanager webhook, stored alerts, Web Push, alert list API).
+Block 8: energy (summary endpoint, settings GET/PATCH, per-device power source).
 
 ## Known issues
 

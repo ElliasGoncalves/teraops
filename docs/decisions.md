@@ -139,3 +139,12 @@ inject its own.
 
 ## D-28 Web tests run inside the image build
 `npm run test` runs before `npm run build` in the web Dockerfile, so a broken UI cannot produce an image.
+
+## D-29 One push per incident; only critical resolutions are pushed
+Alerts are keyed by Alertmanager fingerprint. Repeat notifications refresh the stored alert without a new push.
+Resolution pushes go out for critical alerts only. Reason: phone notifications must stay rare enough to be read.
+
+## D-30 VAPID public key derived from the private scalar
+Only `VAPID_PRIVATE_KEY` is configured; the public key served to browsers is computed from it. Reason: one
+secret to generate and rotate, and the two can never disagree. A malformed key disables push with a log line
+instead of stopping the API.
