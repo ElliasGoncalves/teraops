@@ -80,6 +80,7 @@ flowchart LR
   Secure + SameSite=Strict session cookies, CSRF token, rate-limited login.
 - **Step-up authentication.** Every sensitive action (shutdown, reboot, service restart, power limit,
   updates, removing a device) needs the password and a fresh TOTP code again, valid for one action.
+- **Audit log** of every login, request, refusal and result, with secrets redacted.
 - **First-run setup** is reachable only from the machine running the stack.
 - **Local by default.** Published ports bind to `127.0.0.1`. Prometheus, Alertmanager, Postgres and
   Grafana stay on the internal Docker network. For remote access put the stack behind Tailscale or a
@@ -100,7 +101,7 @@ docker compose up -d --build
 
 ```bash
 # Linux / macOS
-./scripts/gen-secrets.sh
+sh scripts/gen-secrets.sh
 docker compose up -d --build
 ```
 
@@ -117,8 +118,27 @@ docker compose --profile grafana up -d     # Grafana on http://127.0.0.1:7952
 ```
 
 To try the UI without real machines, set `SIMULATOR_ENABLED=true` in `.env` and run
-`docker compose --profile simulator up -d`. Simulated devices are clearly flagged and can be removed
-with `docker compose exec api python -m teraops.cli remove-simulated`.
+`docker compose --profile simulator up -d --build`. It adds a GPU server (2× GTX 1660 SUPER, 3× RTX 3070),
+a backup server, a trading PC, two notebooks and two mock HiveOS rigs, all flagged **Simulated**, and answers
+every command in dry-run. Remove them with Settings → Simulator, or
+`docker compose exec api python -m teraops.cli remove-simulated`. See [simulator/README.md](simulator/README.md).
+
+## Development and tests
+
+Nothing needs to be installed globally besides Docker; Go builds run in the `golang` image.
+
+| Part | Command | |
+|---|---|---|
+| API | `cd api && python -m venv .venv && .venv/bin/pip install -r requirements.txt -r requirements-dev.txt && .venv/bin/python -m pytest` | Python 3.12 |
+| Web | `cd web && npm ci && npm test && npm run build` | Node 24 |
+| Agent | `scripts/go.ps1 test ./...` or `sh scripts/go.sh test ./...` | in Docker |
+| Agent binaries | `scripts/build-agent.ps1` or `sh scripts/build-agent.sh` → `dist/` with `SHA256SUMS` | in Docker |
+| Simulator | `api/.venv/bin/python -m pytest simulator/tests` | uses the API venv |
+| End to end | `scripts/smoke-test.ps1` (Windows) | throw-away stack on ports 17950/17951 |
+
+The smoke test starts a separate stack with the simulator, logs in with password + TOTP, checks history,
+alerts, a dry-run power-limit change with step-up and its audit trail, then runs the real Windows agent on the
+machine in dry-run (as a normal user process, no actions enabled), and removes everything at the end.
 
 ## Documentation
 
@@ -129,6 +149,7 @@ with `docker compose exec api python -m teraops.cli remove-simulated`.
 - [docs/runbook.md](docs/runbook.md): what each alert means and what to do
 - [docs/roadmap.md](docs/roadmap.md): planned work
 - [docs/decisions.md](docs/decisions.md): design decisions
+- [REPORT.md](REPORT.md): build report, test results and remaining manual steps
 
 ## License
 
