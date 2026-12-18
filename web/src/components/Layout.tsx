@@ -1,4 +1,5 @@
-import { NavLink, Outlet } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { NavLink, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "../auth";
 import { api } from "../api";
 import { usePoll } from "../hooks";
@@ -20,7 +21,22 @@ function Icon({ name }: { name: string }) {
   );
 }
 
+const LINKS: { to: string; label: string; end?: boolean; alerts?: boolean }[] = [
+  { to: "/", label: "Overview", end: true },
+  { to: "/alerts", label: "Alerts", alerts: true },
+  { to: "/energy", label: "Energy" },
+  { to: "/devices/add", label: "Add device" },
+  { to: "/audit", label: "Audit log" },
+  { to: "/settings", label: "Settings" },
+];
+
 export function Layout() {
+  const menuRef = useRef<HTMLDetailsElement>(null);
+  const location = useLocation();
+  // Close the compact menu after navigating.
+  useEffect(() => {
+    if (menuRef.current) menuRef.current.open = false;
+  }, [location.pathname]);
   const { user, logout } = useAuth();
   const { data: alerts } = usePoll(
     () => api.get<{ firing: number }>("/v1/alerts/summary").catch(() => ({ firing: 0 })),
@@ -36,16 +52,23 @@ export function Layout() {
           <img src="/icons/icon.svg" alt="" />
           TeraOps
         </NavLink>
+        {/* Wide screens: one line of links that never wrap. */}
         <nav className="topnav" aria-label="Main">
-          <NavLink to="/" end>Overview</NavLink>
-          <NavLink to="/alerts">Alerts{badge}</NavLink>
-          <NavLink to="/energy">Energy</NavLink>
-          <NavLink to="/devices/add">Add device</NavLink>
-          <NavLink to="/audit">Audit log</NavLink>
-          <NavLink to="/settings">Settings</NavLink>
+          {LINKS.map((l) => (
+            <NavLink key={l.to} to={l.to} end={l.end}>{l.label}{l.alerts && badge}</NavLink>
+          ))}
         </nav>
+        {/* Medium screens: the same links in a compact menu instead of a wrapped row. */}
+        <details className="topmenu" ref={menuRef}>
+          <summary aria-label="Menu">Menu{badge}</summary>
+          <nav aria-label="Main (compact)">
+            {LINKS.map((l) => (
+              <NavLink key={l.to} to={l.to} end={l.end}>{l.label}{l.alerts && badge}</NavLink>
+            ))}
+          </nav>
+        </details>
         <span className="spacer" />
-        <span className="small muted">{user?.username}</span>
+        <span className="small muted user">{user?.username}</span>
         <button className="btn ghost small" onClick={() => logout()}>Sign out</button>
       </header>
       <main>

@@ -40,10 +40,13 @@ function DailyBars({ days, currency }: { days: EnergySummary["days"]; currency: 
   const max = Math.max(...days.map((d) => d.kwh), 0.001);
   return (
     <div>
-      <div role="img" aria-label="Daily energy for the last 30 days" style={{ display: "flex", alignItems: "flex-end", gap: 2, height: 140 }}>
+      <div role="img" aria-label="Daily energy for the last 30 days" className="day-bars">
         {days.map((d) => (
-          <div key={d.day} title={`${d.day}: ${kwh(d.kwh)}, ${money(d.cost, currency)}`}
-            style={{ flex: 1, height: `${Math.max(2, (d.kwh / max) * 100)}%`, background: "var(--series-1)", borderRadius: "4px 4px 0 0", minWidth: 4 }} />
+          // The column is the hover target; a day without data has no bar at all (not a thin one).
+          <div key={d.day} className="day-col" title={`${d.day}: ${d.kwh > 0 ? `${kwh(d.kwh)}, ${money(d.cost, currency)}` : "no data"}`}
+            data-empty={d.kwh > 0 ? undefined : "true"}>
+            {d.kwh > 0 && <div className="day-bar" style={{ height: `${Math.max(1, (d.kwh / max) * 100)}%` }} />}
+          </div>
         ))}
       </div>
       <div className="row between small muted" style={{ marginTop: 4 }}>

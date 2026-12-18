@@ -59,10 +59,27 @@ code, .mono { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; f
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--text-primary); }
 .brand img { width: 26px; height: 26px; }
-.topnav { display: none; gap: 4px; flex: 1; }
-.topnav a, .bottomnav a {
+.topnav { display: none; gap: 4px; flex: 0 1 auto; flex-wrap: nowrap; min-width: 0; }
+.topnav a, .bottomnav a, .topmenu nav a {
   color: var(--text-secondary); padding: 6px 10px; border-radius: 8px; font-weight: 550;
 }
+.topnav a, .topmenu summary, .topmenu nav a, .topbar .brand, .topbar .user { white-space: nowrap; }
+.topmenu { display: none; position: relative; }
+.topmenu summary {
+  list-style: none; cursor: pointer; padding: 6px 12px; border-radius: 8px; font-weight: 600;
+  border: 1px solid var(--border); color: var(--text-primary);
+}
+.topmenu summary::-webkit-details-marker { display: none; }
+.topmenu summary::after { content: " ▾"; color: var(--text-secondary); }
+.topmenu[open] summary { background: var(--surface-2); }
+.topmenu nav {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; min-width: 180px;
+  display: flex; flex-direction: column; padding: 6px;
+  background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+.topmenu nav a.active { color: var(--text-primary); background: var(--surface-2); }
+.topmenu nav a:hover { text-decoration: none; color: var(--text-primary); }
 .topnav a:hover, .bottomnav a:hover { text-decoration: none; color: var(--text-primary); }
 .topnav a.active { color: var(--text-primary); background: var(--surface-2); }
 .topbar .spacer { flex: 1; }
@@ -87,11 +104,16 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 .page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-bottom: 16px; flex-wrap: wrap; }
 .page-head p { margin: 0; color: var(--text-secondary); }
 
+/* Phones use the bottom bar; medium widths a compact menu; wide screens the full one-line menu. */
 @media (min-width: 768px) {
   .app { padding-bottom: 0; }
-  .topnav { display: flex; }
+  .topmenu { display: block; }
   .bottomnav { display: none; }
   main { padding: 24px; }
+}
+@media (min-width: 1100px) {
+  .topmenu { display: none; }
+  .topnav { display: flex; }
 }
 
 /* --- Surfaces --- */
@@ -101,11 +123,15 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 }
 .card + .card, .section + .section { margin-top: 16px; }
 .section { margin-top: 20px; }
-.grid { display: grid; gap: 12px; }
+.grid { display: grid; gap: 12px; align-items: stretch; }
+/* Inside a grid the gap is the only spacing: no card gets a margin the first one does not have. */
+.grid > .card, .grid > .section, .grid > .tile { margin-top: 0; margin-bottom: 0; }
+.grid.two { align-items: start; }
 .grid.devices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .grid.tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .grid.charts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.chart-card { display: flex; flex-direction: column; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
 .stack > * + * { margin-top: 12px; }
@@ -215,6 +241,7 @@ td.wrap { white-space: normal; }
 .chart .grid-line { stroke: #2a2c30; stroke-width: 1; }
 .chart .axis-label { fill: var(--text-muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .chart .series-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.chart .tick { stroke: #3a3d43; stroke-width: 1; }
 .chart .crosshair { stroke: #5b5e66; stroke-width: 1; }
 .chart .tooltip {
   position: absolute; pointer-events: none; z-index: 5; min-width: 140px;
@@ -253,6 +280,9 @@ pre.cmd {
 fieldset.plain { border: 0; padding: 0; margin: 0 0 4px; min-width: 0; }
 fieldset.plain legend { color: var(--text-secondary); font-size: 0.85rem; font-weight: 600; margin-bottom: 8px; padding: 0; }
 .version-line { font-size: 0.78rem; margin-top: 2px; }
+.day-bars { display: flex; align-items: flex-end; gap: 2px; height: 140px; }
+.day-col { flex: 1; min-width: 4px; height: 100%; display: flex; align-items: flex-end; }
+.day-bar { width: 100%; background: var(--series-1); border-radius: 4px 4px 0 0; }
 .note-line { color: var(--text-secondary); border-left: 3px solid var(--accent); padding-left: 8px; }
 .command-results { list-style: none; padding: 0; margin: 0; }
 .command-results li { padding: 6px 0; }

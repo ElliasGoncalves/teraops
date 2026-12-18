@@ -246,3 +246,15 @@ On Linux the agent reads each pending package's one-line description with `apt-c
 pocket as separate fields; on Windows the description is the Windows Update title and the source its first
 category. Reason: "noble-security" in the Description column told nothing about the package, while the cache
 already holds a readable summary and reading it changes nothing on the host.
+
+## D-48 Chart time axis always spans the selected window
+History charts draw `now - range` to `now`, whatever part of it has data, with ticks on local clock boundaries:
+1 h every 10-15 min, 24 h every 3-6 h, 7 d daily and 30 d every 5-10 days (dates), the finer step when the chart
+is at least 420 px wide. Reason: scaling the axis to the data made a short history look like a full day and
+printed the same minute on every tick.
+
+## D-49 Three navigation layouts, never a wrapped one
+Phones keep the bottom bar, widths from 768 px to 1099 px get a compact "Menu" dropdown, and 1100 px and wider
+the one-line top menu; menu items never wrap (`white-space: nowrap`). Inside grids the gap is the only spacing
+between cards. Reason: the top menu wrapped "Add device" and "Audit log" onto two lines, and a sibling margin
+rule pushed every card after the first in a grid row lower.

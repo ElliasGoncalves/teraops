@@ -15,6 +15,8 @@ import { UNTIL_REBOOT } from "../constants";
 
 type Range = "1h" | "24h" | "7d" | "30d";
 
+const RANGE_SECONDS: Record<Range, number> = { "1h": 3600, "24h": 86400, "7d": 7 * 86400, "30d": 30 * 86400 };
+
 interface ChartDef {
   metrics: string[];
   title: string;
@@ -64,6 +66,9 @@ function HistoryChart({ deviceId, def, range, gpuLabels }: {
   );
   let series: ChartSeries[] = [];
   let step = 30;
+  // The window ends now (re-read on every poll) so the axis always spans the whole selected range.
+  const end = Math.floor(Date.now() / 1000);
+  const domain: [number, number] = [end - RANGE_SECONDS[range], end];
   if (data) {
     data.forEach((h, mi) => {
       step = h.step;
@@ -83,7 +88,8 @@ function HistoryChart({ deviceId, def, range, gpuLabels }: {
       <div className="head"><h3>{def.title}</h3></div>
       {error ? <div className="empty">History unavailable: {error.message}</div>
         : !data ? <div className="empty">Loading…</div>
-          : <LineChart series={series} format={def.format} step={step} yMax={def.yMax} title={`${def.title}, ${range}`} />}
+          : <LineChart series={series} format={def.format} step={step} yMax={def.yMax} domain={domain}
+            title={`${def.title}, last ${range}`} />}
     </div>
   );
 }

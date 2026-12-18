@@ -17,6 +17,8 @@ interface Props {
   yMax?: number;
   height?: number;
   title: string;
+  /** The time window shown, in unix seconds: the axis always spans it, even when data covers only part of it. */
+  domain?: [number, number];
 }
 
 const PAD = { top: 10, right: 12, bottom: 24, left: 52 };
@@ -29,14 +31,58 @@ function niceMax(v: number): number {
   return nice * exp;
 }
 
-function timeLabel(t: number, span: number): string {
+const MINUTE = 60;
+const HOUR = 3600;
+const DAY = 86400;
+
+/** Tick spacing for a window: 1 h → 10-15 min, 24 h → 3-6 h, 7 d → 1-2 days, 30 d → 5-10 days. */
+export function tickStep(span: number, plotWidth: number): number {
+  const wide = plotWidth >= 420;
+  if (span <= 2 * HOUR) return wide ? 10 * MINUTE : 15 * MINUTE;
+  if (span <= 2 * DAY) return wide ? 3 * HOUR : 6 * HOUR;
+  if (span <= 10 * DAY) return wide ? DAY : 2 * DAY;
+  return wide ? 5 * DAY : 10 * DAY;
+}
+
+/** Local midnight (unix seconds) of the day containing t. */
+function localMidnight(t: number): number {
   const d = new Date(t * 1000);
-  if (span > 2 * 86400) return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  d.setHours(0, 0, 0, 0);
+  return d.getTime() / 1000;
+}
+
+/** Tick times inside [start, end], aligned to local clock boundaries (whole minutes, hours or midnights). */
+export function timeTicks(start: number, end: number, step: number): number[] {
+  const ticks: number[] = [];
+  if (step >= DAY) {
+    const days = Math.round(step / DAY);
+    let t = localMidnight(start);
+    if (t < start) t = localMidnight(t + DAY + HOUR); // next midnight, safe across DST
+    // Align multi-day steps to the day of the month so ticks do not shift as time passes.
+    while (days > 1 && (new Date(t * 1000).getDate() - 1) % days !== 0) t = localMidnight(t + DAY + HOUR);
+    for (; t <= end; ) {
+      ticks.push(t);
+      let next = t;
+      for (let i = 0; i < days; i++) next = localMidnight(next + DAY + HOUR);
+      t = next;
+    }
+    return ticks;
+  }
+  // Sub-day steps: align to the local wall clock (offset in seconds east of UTC).
+  const offset = -new Date(start * 1000).getTimezoneOffset() * 60;
+  let t = Math.ceil((start + offset) / step) * step - offset;
+  for (; t <= end; t += step) ticks.push(t);
+  return ticks;
+}
+
+export function tickLabel(t: number, step: number): string {
+  const d = new Date(t * 1000);
+  if (step >= DAY) return d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
   return d.toLocaleTimeString("en-US", { hour: "2-digit", minute: "2-digit", hour12: false });
 }
 
 /** Time-series line chart. One y-axis, recessive grid, crosshair tooltip, legend, table view. */
-export function LineChart({ series, format, step, yMin = 0, yMax, height = 200, title }: Props) {
+export function LineChart({ series, format, step, yMin = 0, yMax, height = 200, title, domain }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
@@ -54,17 +100,18 @@ export function LineChart({ series, format, step, yMin = 0, yMax, height = 200, 
     const all = new Set<number>();
     let max = 0;
     for (const s of series) for (const [t, v] of s.points) {
+      if (domain && (t < domain[0] || t > domain[1])) continue;
       all.add(t);
       if (v > max) max = v;
     }
     const times = [...all].sort((a, b) => a - b);
     return {
       times,
-      tMin: times[0] ?? 0,
-      tMax: times[times.length - 1] ?? 1,
+      tMin: domain ? domain[0] : times[0] ?? 0,
+      tMax: domain ? domain[1] : times[times.length - 1] ?? 1,
       top: yMax ?? niceMax(max * 1.1),
     };
-  }, [series, yMax]);
+  }, [series, yMax, domain]);
 
   if (times.length === 0) {
     return <div className="empty">No data for this period yet.</div>;
@@ -80,6 +127,7 @@ export function LineChart({ series, format, step, yMin = 0, yMax, height = 200, 
     let d = "";
     let prev: number | null = null;
     for (const [t, v] of s.points) {
+      if (t < tMin || t > tMax) continue;
       const move = prev === null || t - prev > step * 2.5;
       d += `${move ? "M" : "L"}${x(t).toFixed(1)},${y(v).toFixed(1)}`;
       prev = t;
@@ -88,7 +136,8 @@ export function LineChart({ series, format, step, yMin = 0, yMax, height = 200, 
   });
 
   const yTicks = [0, 0.25, 0.5, 0.75, 1].map((f) => yMin + f * (top - yMin));
-  const xTicks = Array.from({ length: 5 }, (_, i) => tMin + (span * i) / 4);
+  const every = tickStep(span, plotW);
+  const xTicks = timeTicks(tMin, tMax, every);
 
   function onMove(e: React.PointerEvent<SVGSVGElement>) {
     const rect = e.currentTarget.getBoundingClientRect();
@@ -118,12 +167,18 @@ export function LineChart({ series, format, step, yMin = 0, yMax, height = 200, 
             <text className="axis-label" x={PAD.left - 6} y={y(v) + 4} textAnchor="end">{format(v)}</text>
           </g>
         ))}
-        {xTicks.map((t, i) => (
-          <text key={t} className="axis-label" x={x(t)} y={height - 6}
-            textAnchor={i === 0 ? "start" : i === xTicks.length - 1 ? "end" : "middle"}>
-            {timeLabel(t, span)}
-          </text>
-        ))}
+        <g className="x-axis">
+          {xTicks.map((t) => {
+            const px = x(t);
+            const anchor = px - PAD.left < 20 ? "start" : PAD.left + plotW - px < 20 ? "end" : "middle";
+            return (
+              <g key={t}>
+                <line className="tick" x1={px} x2={px} y1={PAD.top + plotH} y2={PAD.top + plotH + 4} />
+                <text className="axis-label" x={px} y={height - 6} textAnchor={anchor}>{tickLabel(t, every)}</text>
+              </g>
+            );
+          })}
+        </g>
         {series.map((s, i) => (
           <path key={s.key} className="series-line" d={paths[i]} stroke={`var(--series-${s.slot})`} />
         ))}
