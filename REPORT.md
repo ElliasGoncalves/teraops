@@ -1,0 +1,208 @@
+# TeraOps build report
+
+Status: all 13 blocks done (0 to 12). Every block ended with green tests and its own commit. This report covers
+what was built, how to run it, the test results, the main decisions, and what is left to do by hand.
+
+## What was built
+
+| Part | What it is |
+|---|---|
+| `api/` | FastAPI service (Python 3.12, SQLAlchemy 2 async, Alembic, Postgres 16). It handles setup, login with password + mandatory TOTP and recovery codes, sessions, CSRF, step-up auth, rate limits and the audit log. It also covers device pairing, the agent WebSocket hub, Ed25519-signed commands, remote write to Prometheus, history through fixed PromQL templates, the Alertmanager webhook, Web Push (VAPID), energy accounting, settings, read-only HiveOS polling with a mock, and a maintenance CLI |
+| `agent/` | Go agent: a single static binary for linux/amd64 and windows/amd64. It collects CPU, RAM, disk, network, valid CPU temperature, RAPL power and per-GPU data (nvidia-smi, GPUs identified by UUID). It checks for pending updates through apt and Windows Update without installing anything, and verifies signed commands (nonce, expiry, replay). Actions are allowlisted in `agent.yaml`, run pre-stop steps, validate power limits, and apply security-only apt upgrades. It supports `--dry-run` / `dry_run`, and ships with a systemd unit and Windows service instructions |
+| `web/` | React + Vite PWA served by nginx. Screens: login + 2FA, setup with QR code, Overview (fleet tiles, device grid, fleet "Reduce all GPUs"), Device detail (charts for 1h/24h/7d/30d, GPU table with power-limit control, updates, actions with danger warnings, commands), Add device, Alerts, Energy, Audit, Settings. Mobile-first and dark theme; works offline as an app shell; push notifications |
+| Infrastructure | Compose project `teraops` with health checks and `restart: unless-stopped`: Postgres, Prometheus (30 days, 10 alert rules), Alertmanager and the web proxy, plus Grafana behind the `grafana` profile. Ports: web `127.0.0.1:7950`, API `127.0.0.1:7951`, Grafana `127.0.0.1:7952` (profile only) |
+| `simulator/` | Dev-only devices speaking the real agent protocol: gpu-server (2× GTX 1660 SUPER at 80 W, 3× RTX 3070 at 110 W), backup-server, trading-pc, notebook-1 and notebook-2, plus mock HiveOS rigs rig-1 and rig-2. All are flagged simulated, answer every command in dry-run, are off unless `SIMULATOR_ENABLED=true`, and can be removed with one command |
+| `scripts/` | `gen-secrets` (PowerShell and sh), `build-agent`, `go` (Go in Docker), `smoke-test.ps1`, `make-icons.py` |
+| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (39 entries) |
+
+## How to run it
+
+```powershell
+.\scripts\gen-secrets.ps1          # creates .env with generated secrets; prints only key names
+docker compose up -d --build
+```
+
+Then open <http://localhost:7950/setup> on this machine. This was checked from a fresh `git clone` into a
+scratch folder: those two commands brought every service up healthy, and `/setup` was reachable. The scratch
+stack and its folder were removed afterwards.
+
+The main stack is running on this desktop right now with an empty database (no admin yet).
+
+## Tests
+
+| Suite | Count | Result | How to run |
+|---|---|---|---|
+| API (pytest) | 119 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
+| Web (vitest) | 22 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
+| Go agent | 38 | all pass, 0 skipped | `scripts\go.ps1 test ./...` |
+| Simulator | 11 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
+| End to end | 19 checks | 19 pass | `scripts\smoke-test.ps1` (about 3.5 minutes) |
+
+The smoke test runs on its own throw-away stack (project `teraops-smoke`, ports 17950/17951) and checks these
+things end to end:
+
+1. Stack health, and that API docs are off in production.
+2. A test admin created through the API test helper.
+3. Login with password + TOTP, and rejection of a wrong password.
+4. Simulated devices pairing, and their GPU metrics arriving in history through Prometheus.
+5. Mock rigs.
+6. A hot GPU firing `GpuTemperatureCritical`, and a disconnected device firing `DeviceOffline`.
+7. A power-limit change:
+   - refused without step-up;
+   - run as a dry-run with step-up;
+   - its step-up token refused on reuse;
+   - its audit entries present.
+8. The real Windows agent on this desktop:
+   - built from `dist/`;
+   - paired with a config that has `dry_run: true` and every action disabled;
+   - run as a normal user process with `--dry-run`, no admin rights and no service;
+   - real metrics confirmed in the API and in history;
+   - stopped at the end.
+
+Afterwards it removes the containers, volumes, generated secrets and agent state. No action was ever sent to the
+real agent. This desktop was not shut down, rebooted or updated.
+
+Other checks:
+
+- **Dependency and vulnerability scans:** `npm audit` found 0, `pip-audit` found no known vulnerabilities, and
+  `govulncheck` is clean after moving Go from 1.26.4 to 1.26.12.
+- **Config validation:** `promtool` and `amtool` passed.
+- **Secrets scan:** run over all tracked files and the full git history. It is clean.
+
+### Not tested against the real thing
+
+| Area | What was done instead | What is still needed |
+|---|---|---|
+| Linux agent | Unit tests for apt parsing, nvidia-smi, the command plan and the action executor | Run it on a real Linux host (there is no SSH to any machine during this build) |
+| HiveOS | Tested only against recorded-format responses and the mock | Needs the real API with your token |
+| Web Push to a real browser | Payload encryption and VAPID headers tested against a captured HTTP call | Real delivery needs HTTPS and a phone |
+| The UI in a real browser | Component and page tests plus a check that the built app is served | No browser automation was run |
+
+## Problems found and fixed along the way
+
+- **LAN clients could pose as `127.0.0.1`.** The API trusted `X-Forwarded-For` from all private ranges, so a
+  LAN host could do this and reach `/setup` before it was completed. Fixed with a fixed Docker subnet: only the
+  web proxy's address is trusted (D-38).
+- **Fast command results were lost.** A fast agent could answer before the command row was committed, and its
+  result was dropped. Found by the smoke test and fixed (D-36), with a regression test.
+- **The agent checksum script was wrong on Windows.** `build-agent.ps1` included `SHA256SUMS` in its own hashes.
+- **Settings could crash on a bad timezone.** An unknown timezone returned 500 instead of 422.
+
+## Key decisions
+
+All 39 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
+
+- **Toolchains in Docker:** nothing was installed globally; Go always runs in `golang:1.26.12-bookworm` (D-01, D-20).
+- **API style:** ClassOne API conventions with a `{"data": ...}` envelope and prefixed ids (D-02, D-04).
+- **Dry-run first:** actions are dry-run until enabled per device, and the example config enables only GPU and
+  service actions (D-24).
+- **Shutdown order:** the agent reports the result before it acts; a failed pre-stop step does not block the
+  shutdown (D-25).
+- **Alert thresholds:** editable in the UI and written as Prometheus series, so the alert rules need no
+  reload (D-05).
+- **Notifications:** one push per incident; only critical resolutions are pushed (D-29).
+- **Energy:** GPU power + RAPL + baseline per device type (server 60 W, desktop 50 W, notebook 15 W, rig 40 W),
+  integrated every 15 s with gaps capped (D-18, D-31). The tariff defaults to 0.252 USD/kWh, with an optional
+  supply/delivery split.
+- **HiveOS:** read-only, polled every 60 s. Mock rigs appear only with the simulator (D-33, D-34).
+- **Account recovery:** `reset-admin` on the server is the last resort if the phone and every recovery code are
+  lost (D-39).
+
+## Known issues
+
+- Agent traffic on the LAN is plain HTTP/WebSocket. Commands are signed, but device tokens are not encrypted in
+  transit. Use Tailscale for anything outside the LAN ([security.md](docs/security.md)).
+- Rate limits are in memory, so they reset when the API restarts.
+- **Windows:**
+  - Windows devices report no CPU temperature (D-23).
+  - Windows updates are reported but cannot be installed remotely yet.
+- Shutdown cannot be undone remotely until Wake-on-LAN or a smart plug exists ([roadmap.md](docs/roadmap.md)).
+- **Seen once, not reproduced:**
+  - The full API test run hung once (every file passed on its own, and every full run since passed).
+  - The local Vitest cache once broke every web test (fixed by deleting `web/node_modules/.vitest-cache`).
+
+## Manual steps left for you
+
+1. **Create the admin.** Open <http://localhost:7950/setup> on this desktop and create the account. Scan the QR
+   code with an authenticator app, and store the 10 recovery codes offline. (Or do this on the server after
+   moving; see below.)
+2. **Enable push.**
+   1. Push needs HTTPS, so do it after exposing TeraOps through Tailscale or Cloudflare (`docs/deploy.md` step 4).
+   2. On the phone, open TeraOps and add it to the home screen.
+   3. Open it from the icon, then go to Settings → Notifications → Enable, then Send test.
+3. **Run agents on the other machines.** For each machine:
+   1. Go to Add device, then copy the binary from `dist/` (build it with `scripts\build-agent.ps1`) and run the
+      shown `pair` command.
+   2. Install it as a service: `agent/deploy/teraops-agent.service` on Linux, or
+      `agent/deploy/windows-service.md` on Windows.
+   3. Keep `dry_run: true` until the "would run" lines in Audit look right.
+   4. Then enable only the actions you want in that machine's `agent.yaml`.
+4. **HiveOS (optional).** Create a read-only API token in HiveOS and set `HIVEOS_API_TOKEN` and `HIVEOS_FARM_ID`
+   in `.env`, then run `docker compose up -d api`.
+5. **Tariff and timezone.** Set them in Settings (defaults: 0.252 USD/kWh, UTC).
+6. **Back up `.env`.** Copy it somewhere safe and offline. It is the only copy of the signing and encryption keys.
+
+## Server handoff (draft)
+
+Moving TeraOps from this desktop to the always-on Linux server, for whoever does it. Placeholders:
+`<SERVER_HOST>` and `<SERVER_TAILNET_NAME>`.
+
+**Before:** you need Docker Engine with Compose, git, and Tailscale on the server and the phone (or a
+Cloudflare account; see deploy.md option B). Decide which machine hosts TeraOps; it must stay on.
+
+**Steps:**
+
+1. On the desktop, stop the local stack with `docker compose down`. It holds only test data, so there is nothing
+   to migrate. Keep the desktop's `.env` out of this: the server gets fresh secrets.
+2. On the server, clone the repository to `/opt/teraops` and run `sh scripts/gen-secrets.sh`.
+3. In `.env` set these values:
+   - `PUBLIC_BASE_URL=https://<SERVER_TAILNET_NAME>`
+   - `AGENT_API_URL=http://<SERVER_HOST>:7951`
+   - `COOKIE_SECURE=true`
+   - `SIMULATOR_ENABLED=false`
+   - `TEST_HELPERS_ENABLED=false`
+4. Run `docker compose up -d --build`, then `docker compose ps` (all services healthy).
+5. Run setup over an SSH tunnel:
+   1. From the desktop, run `ssh -L 7950:127.0.0.1:7950 <user>@<SERVER_HOST>`.
+   2. Open `http://localhost:7950/setup` and create the admin.
+6. Add `docker-compose.override.yml` to publish the API to the LAN or tailnet (`"<SERVER_HOST>:7951:8000"`),
+   then run `docker compose up -d`. Firewall port 7951 to the LAN or tailnet only.
+7. Run `sudo tailscale serve --bg --https=443 http://127.0.0.1:7950`. Open `https://<SERVER_TAILNET_NAME>` on
+   the phone, install the app, and enable notifications.
+8. Install the agents on each machine, all in dry-run first:
+   1. the server itself;
+   2. the backup server;
+   3. the trading PC;
+   4. the desktop;
+   5. the notebooks.
+9. Check the result:
+   1. every device is online in Overview, with charts filling in;
+   2. Audit shows "would run" entries for a test power-limit change on the GPU server;
+   3. Settings → Notifications → Send test reaches the phone.
+10. Turn off `dry_run` per machine, one at a time, for the actions you have reviewed.
+
+**Rollback:** run `docker compose down` on the server; the agents keep retrying until a server is back. Data stays
+in the Docker volumes unless you add `-v`.
+
+**After:**
+- Set up a daily `pg_dump` (see deploy.md, Operations).
+- Keep `.env` backed up offline.
+- Pick the first roadmap item: Wake-on-LAN, so a remote shutdown is reversible.
+
+## Commits
+
+```
+54f8c49 Refresh README: simulator, development and test commands
+f7feae6 Harden proxy trust, update Go toolchain, add security, deploy, runbook and roadmap docs
+abb808f Add device simulator, simulated-device removal and end-to-end smoke test
+5eada19 Add read-only HiveOS integration with mock rigs
+855e9fe Add energy summary, settings API and per-device power source
+9250a31 Add alerts: Alertmanager webhook, alert list and ack, Web Push delivery
+11d7bda Add web PWA: React app, all screens, service worker, nginx container
+f891ea2 Add Go agent: metrics, nvidia-smi, update checks, signed command verification, allowlisted actions with dry-run
+64d3d9f Add devices, pairing, agent WebSocket hub, signed commands, metrics remote write and history queries
+3fe4c76 Add API core: settings, models, migrations, setup, login with TOTP, sessions, step-up auth, rate limits, audit log
+5aa640d Add infrastructure: compose stack with Postgres, Prometheus, Alertmanager and optional Grafana
+ac2439a Add project skeleton, README, MIT license, env template and secret generators
+4a0139f Preflight: repository setup, progress tracker and decision log
+```

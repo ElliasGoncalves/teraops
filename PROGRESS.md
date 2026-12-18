@@ -16,7 +16,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 9 | HiveOS | done |
 | 10 | Simulator and end-to-end | done |
 | 11 | Hardening and docs | done |
-| 12 | Final report | pending |
+| 12 | Final report | done |
 
 ## Preflight results (Block 0)
 
@@ -26,8 +26,8 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 12: REPORT.md, README refresh, final commit.
+All blocks are done. Remaining manual steps are listed in REPORT.md (setup, push over HTTPS, agents on other machines, server move).
 
 ## Known issues
 
-None yet.
+See REPORT.md, section Known issues.
