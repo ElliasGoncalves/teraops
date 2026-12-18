@@ -130,6 +130,8 @@ function EditDialog({ device, onClose, onSaved }: { device: Device; onClose: () 
   const [name, setName] = useState(device.name);
   const [tags, setTags] = useState(device.tags.join(", "));
   const [baseline, setBaseline] = useState(String(device.baseline_watts));
+  const [source, setSource] = useState(device.power_source || "estimate");
+  const [plugWatts, setPlugWatts] = useState(String(device.power_source_config?.mock_watts ?? ""));
   const [error, setError] = useState<string | null>(null);
   async function save() {
     try {
@@ -137,6 +139,10 @@ function EditDialog({ device, onClose, onSaved }: { device: Device; onClose: () 
         name: name.trim(),
         tags: tags.split(",").map((t) => t.trim()).filter(Boolean),
         baseline_watts: Number(baseline),
+        power_source: source,
+        ...(source === "smart_plug"
+          ? { power_source_config: { mock_watts: plugWatts.trim() === "" ? null : Number(plugWatts) } }
+          : {}),
       });
       onSaved();
       onClose();
@@ -152,6 +158,19 @@ function EditDialog({ device, onClose, onSaved }: { device: Device; onClose: () 
         <span>Baseline watts (motherboard, fans, disks, PSU losses)</span>
         <input type="number" min={0} max={5000} value={baseline} onChange={(e) => setBaseline(e.target.value)} />
       </label>
+      <label className="field">
+        <span>Power source</span>
+        <select value={source} onChange={(e) => setSource(e.target.value)}>
+          <option value="estimate">Estimate (GPU + CPU + baseline)</option>
+          <option value="smart_plug">Smart plug (test reading until a plug driver is added)</option>
+        </select>
+      </label>
+      {source === "smart_plug" && (
+        <label className="field">
+          <span>Smart plug reading in watts (test value; empty uses the estimate)</span>
+          <input type="number" min={0} max={10000} value={plugWatts} onChange={(e) => setPlugWatts(e.target.value)} />
+        </label>
+      )}
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="actions">
         <button className="btn ghost" onClick={onClose}>Cancel</button>

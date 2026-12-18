@@ -78,7 +78,7 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | GET | `/v1/devices/pairing-codes/{id}` | | Whether the code was used, and by which device |
 | GET | `/v1/devices` | | Device cards: online, summary, updates, active alerts |
 | GET | `/v1/devices/{id}` | | Detail: latest metrics, capabilities, inventory, updates |
-| PATCH | `/v1/devices/{id}` | | Rename, type, tags, baseline watts |
+| PATCH | `/v1/devices/{id}` | | Rename, type, tags, baseline watts, power source (`estimate` or `smart_plug` with `power_source_config.mock_watts`) |
 | DELETE | `/v1/devices/{id}` | `remove_device` | Remove the device and disconnect its agent |
 | POST | `/v1/devices/{id}/actions` | the action | Request an allowlisted action |
 | POST | `/v1/actions/reduce-all-gpus` | `reduce_all_gpus`, target `fleet` | Reduce every GPU on every device that allows it |
@@ -118,6 +118,19 @@ An alert is identified by its Alertmanager fingerprint. A firing notification fo
 stored as firing only refreshes it, so one incident produces one push. Resolution closes the alert; a later
 firing of the same fingerprint is a new alert. New alerts are pushed; resolutions are pushed for critical alerts
 only. Subscriptions the push service reports as gone (404/410) are deleted. Only known labels are stored.
+
+### Energy and settings
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | `/v1/energy/summary` | Power now, kWh and cost today and this month, month projection, per device, last 30 days |
+| GET | `/v1/settings` | Tariff, thresholds, timezone, plus HiveOS, push and simulator status |
+| PATCH | `/v1/settings/{tariff\|thresholds\|general}` | Update one section (validated, audited with before/after) |
+
+Energy per device = GPU power + CPU package power (RAPL) + baseline watts, or a smart plug reading. Readings are
+integrated with the trapezoid rule; gaps longer than 60 s count as 60 s, so an offline device does not
+accumulate energy. Days are local days in the configured timezone. The projection is month kWh / elapsed days ×
+days in month. The rate is supply + delivery when both are set, otherwise the effective rate (default 0.252 USD).
 
 ## Agent protocol
 

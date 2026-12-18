@@ -148,3 +148,11 @@ Resolution pushes go out for critical alerts only. Reason: phone notifications m
 Only `VAPID_PRIVATE_KEY` is configured; the public key served to browsers is computed from it. Reason: one
 secret to generate and rotate, and the two can never disagree. A malformed key disables push with a log line
 instead of stopping the API.
+
+## D-31 Energy intervals belong to the day they start in
+Each 15-second interval is added to the local day of its first reading. Reason: a simple, deterministic split at
+midnight; the error is at most one interval per day.
+
+## D-32 Smart plug is a mock until a driver is chosen
+`power_source = smart_plug` uses `power_source_config.mock_watts` (or falls back to the estimate). Reason: the
+interface and UI exist now; a real Shelly/Tasmota driver is on the roadmap and needs no API change.

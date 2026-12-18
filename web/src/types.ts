@@ -56,6 +56,7 @@ export interface Device {
   dry_run: boolean;
   baseline_watts: number;
   power_source: string;
+  power_source_config?: { mock_watts?: number | null };
   summary: DeviceSummary;
   updates: {
     counts: Partial<Record<UpdateItem["category"], number>>;

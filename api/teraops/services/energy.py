@@ -105,7 +105,7 @@ class EnergyMeter:
         wh = integrate_wh(prev_watts, watts, seconds)
         if wh <= 0:
             return 0.0
-        day = self.day_of(ts)
+        day = self.day_of(prev_ts)  # an interval belongs to the day it started in
         row = await db.scalar(select(EnergyDaily).where(EnergyDaily.device_id == device.id, EnergyDaily.day == day))
         if row is None:
             row = EnergyDaily(device_id=device.id, day=day, kwh=0.0, seconds=0.0)

@@ -12,7 +12,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 5 | Go agent | done |
 | 6 | Web PWA | done |
 | 7 | Alerts | done |
-| 8 | Energy | pending |
+| 8 | Energy | done |
 | 9 | HiveOS | pending |
 | 10 | Simulator and end-to-end | pending |
 | 11 | Hardening and docs | pending |
@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Block 8: energy (summary endpoint, settings GET/PATCH, per-device power source).
+Block 9: HiveOS (v2 client, mock fallback, rig devices, poll loop, rig metrics).
 
 ## Known issues
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..models import Setting
@@ -30,6 +30,12 @@ class Thresholds(BaseModel):
     disk_used_percent: float = Field(default=85, ge=50, le=99)
     memory_used_percent: float = Field(default=90, ge=50, le=99)
 
+    @model_validator(mode="after")
+    def _ordered(self) -> "Thresholds":
+        if self.gpu_temp_critical <= self.gpu_temp_warning:
+            raise ValueError("gpu_temp_critical must be above gpu_temp_warning")
+        return self
+
 
 class General(BaseModel):
     timezone: str = Field(default="UTC", max_length=64)
@@ -39,7 +45,10 @@ class General(BaseModel):
     def _tz(cls, value: str) -> str:
         from zoneinfo import ZoneInfo
 
-        ZoneInfo(value)  # raises for unknown zones
+        try:
+            ZoneInfo(value)
+        except Exception:  # ZoneInfoNotFoundError is a KeyError, which pydantic would not wrap
+            raise ValueError("unknown time zone") from None
         return value
 
 

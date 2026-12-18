@@ -11,7 +11,8 @@ from fastapi import FastAPI, Request
 from . import envelope
 from .config import VERSION, Settings, get_settings
 from .db import Database
-from .routers import agent, alerts, audit_log, auth, devices, health, setup, test_helpers
+from .routers import agent, alerts, audit_log, auth, devices, energy, health, setup, test_helpers
+from .routers import settings as settings_router
 from .services.energy import EnergyMeter
 from .services.hub import Hub
 from .services.prom import PromClient
@@ -71,7 +72,7 @@ def create_app(settings: Settings | None = None, database: Database | None = Non
         response.headers.setdefault("Cache-Control", "no-store")
         return response
 
-    for module in (health, setup, auth, audit_log, devices, agent, alerts):
+    for module in (health, setup, auth, audit_log, devices, agent, alerts, energy, settings_router):
         app.include_router(module.router)
     if settings.test_helpers_enabled:
         log.warning("TEST_HELPERS_ENABLED=true: test helper endpoints are mounted")
