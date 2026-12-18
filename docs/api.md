@@ -84,7 +84,7 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | GET | `/v1/devices/pairing-codes/{id}` | | Whether the code was used, and by which device |
 | GET | `/v1/devices` | | Device cards: online, summary, updates, active alerts |
 | GET | `/v1/devices/{id}` | | Detail: latest metrics, capabilities, inventory, updates |
-| PATCH | `/v1/devices/{id}` | | Rename, type, tags, baseline watts, power source (`estimate` or `smart_plug` with `power_source_config.mock_watts`) |
+| PATCH | `/v1/devices/{id}` | | Rename, type, tags, baseline watts, power source (`estimate` or `smart_plug` with `power_source_config.mock_watts`), `gpu_labels` |
 | DELETE | `/v1/devices/{id}` | `remove_device` | Remove the device and disconnect its agent |
 | POST | `/v1/devices/{id}/actions` | the action | Request an allowlisted action |
 | POST | `/v1/actions/reduce-all-gpus` | `reduce_all_gpus`, target `fleet` | Reduce every GPU on every device that allows it |
@@ -102,6 +102,23 @@ Actions and parameters:
 | `set_power_limit` | `gpu_uuid`, `watts` | GPU known; watts within the card's min/max |
 | `reduce_all_gpus` | `percent` (50-100 of the default limit) | device has GPUs |
 | `apply_security_updates` | none | device allows it (Linux only) |
+
+Power limits set by `set_power_limit` and `reduce_all_gpus` last until the next reboot (decision D-40).
+
+Command statuses: `pending` (stored), `sent` (delivered to the agent), then one final state: `dry_run` (the
+agent logged "would run: ..."), `succeeded`, `failed`, `rejected` (the agent refused it) or `no_result` (no answer
+before the command expired). The web app polls `GET /v1/commands/{id}` for up to 15 s after an action and shows
+the final state; for shutdown and reboot, `sent` is enough.
+
+GPU service labels: `gpu_labels` is an object keyed by GPU UUID (never by index, which can change after a
+hardware change), values up to 48 characters, for example `{"GPU-1b2c...": "Tributune worker 1"}`. A PATCH merges
+the given keys; `""` or `null` removes one. New labels need a GPU the device has reported. Device detail returns
+`gpu_labels`.
+
+Simulator only (mounted with `SIMULATOR_ENABLED=true`, Bearer `SIMULATOR_TOKEN`):
+`POST /v1/internal/simulator/pairing-codes` issues simulated pairing codes, and
+`POST /v1/internal/simulator/gpu-labels` (`{device_id, labels}`) pre-fills labels on a simulated device that has
+none yet, so it never replaces the admin's edits.
 
 History metrics: `cpu`, `cpu_temperature`, `memory`, `disk`, `network_rx`, `network_tx`, `gpu_temperature`,
 `gpu_power`, `gpu_utilization`, `gpu_vram`, `power`, `hashrate`. Ranges: `1h`, `24h`, `7d`, `30d`. Each

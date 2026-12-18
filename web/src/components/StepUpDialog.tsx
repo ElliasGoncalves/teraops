@@ -1,6 +1,7 @@
 import { useState, type FormEvent, type ReactNode } from "react";
 import { ApiError, stepUp } from "../api";
 import { Modal } from "./Modal";
+import { CommandResults, isOutcome, type ActionOutcome } from "./CommandResults";
 
 interface Props {
   title: string;
@@ -11,19 +12,26 @@ interface Props {
   confirmLabel: string;
   danger?: boolean;
   dryRun?: boolean;
-  /** Runs with a fresh single-use step-up token. Return a message to show, or throw. */
-  onConfirmed: (stepUpToken: string) => Promise<string | void>;
+  /** A note shown above the password fields, for example "Lasts until reboot". */
+  note?: ReactNode;
+  /** Runs with a fresh single-use step-up token. Return a message, or the commands to follow, or throw. */
+  onConfirmed: (stepUpToken: string) => Promise<string | void | ActionOutcome>;
+  /** Polling of command results (tests shorten these). */
+  pollMs?: number;
+  timeoutMs?: number;
   onClose: () => void;
   children?: ReactNode;
 }
 
 /** Confirmation dialog for sensitive actions: warning, then password + a fresh two-factor code. */
-export function StepUpDialog({ title, warning, action, target, confirmLabel, danger, dryRun, onConfirmed, onClose, children }: Props) {
+export function StepUpDialog({
+  title, warning, action, target, confirmLabel, danger, dryRun, note, onConfirmed, onClose, children, pollMs, timeoutMs,
+}: Props) {
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState<string | null>(null);
+  const [done, setDone] = useState<string | ActionOutcome | null>(null);
 
   async function submit(e: FormEvent) {
     e.preventDefault();
@@ -31,8 +39,8 @@ export function StepUpDialog({ title, warning, action, target, confirmLabel, dan
     setError(null);
     try {
       const token = await stepUp(password, code, action, target);
-      const message = await onConfirmed(token);
-      setDone(message || "Request sent.");
+      const result = await onConfirmed(token);
+      setDone(result || "Request sent.");
       setPassword("");
       setCode("");
     } catch (err) {
@@ -49,7 +57,11 @@ export function StepUpDialog({ title, warning, action, target, confirmLabel, dan
   if (done) {
     return (
       <Modal title={title} onClose={onClose}>
-        <div className="info-box" role="status">{done}</div>
+        {isOutcome(done)
+          ? (done.commands.length === 0
+            ? <div className="info-box" role="status">{done.message || "Nothing was sent."}</div>
+            : <CommandResults outcome={done} pollMs={pollMs} timeoutMs={timeoutMs} />)
+          : <div className="info-box" role="status">{done}</div>}
         <div className="actions">
           <button className="btn primary" onClick={onClose}>Close</button>
         </div>
@@ -67,6 +79,7 @@ export function StepUpDialog({ title, warning, action, target, confirmLabel, dan
           </p>
         )}
         {children}
+        {note && <p className="small note-line">{note}</p>}
         <p className="small muted">Confirm with your password and a new code from your authenticator app.</p>
         <label className="field">
           <span>Password</span>

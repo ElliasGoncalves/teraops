@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { api } from "../api";
+import { api, fieldErrors } from "../api";
 import { usePoll } from "../hooks";
 import type { Command, Device, Gpu, History } from "../types";
 import {
@@ -10,6 +10,8 @@ import { Bar, DryRunBadge, OnlineBadge, SimulatedBadge } from "../components/Bad
 import { LineChart, type ChartSeries } from "../components/LineChart";
 import { StepUpDialog } from "../components/StepUpDialog";
 import { Modal } from "../components/Modal";
+import type { ActionOutcome } from "../components/CommandResults";
+import { UNTIL_REBOOT } from "../constants";
 
 type Range = "1h" | "24h" | "7d" | "30d";
 
@@ -19,11 +21,15 @@ interface ChartDef {
   format: (v: number) => string;
   yMax?: number;
   needsGpu?: boolean;
-  label: (labels: Record<string, string>, metric: string) => string;
+  label: (labels: Record<string, string>, metric: string, gpuLabels: Record<string, string>) => string;
   slot: (labels: Record<string, string>, metric: string, i: number) => number;
 }
 
-const gpuLabel = (l: Record<string, string>) => `GPU ${l.gpu_index ?? "?"}`;
+/** "GPU 3" or, with a service label, "GPU 3 · Tributune worker 1". Labels are looked up by GPU UUID. */
+export const gpuLabel = (l: Record<string, string>, _m?: string, gpuLabels: Record<string, string> = {}) => {
+  const service = l.gpu_uuid ? gpuLabels[l.gpu_uuid] : undefined;
+  return `GPU ${l.gpu_index ?? "?"}${service ? ` · ${service}` : ""}`;
+};
 const gpuSlot = (l: Record<string, string>) => (Number(l.gpu_index ?? 0) % 8) + 1;
 
 const CHARTS: ChartDef[] = [
@@ -48,7 +54,9 @@ const RIG_CHARTS: ChartDef[] = [
   { metrics: ["power"], title: "Power", format: (v) => watts(v), label: () => "Power", slot: () => 4 },
 ];
 
-function HistoryChart({ deviceId, def, range }: { deviceId: string; def: ChartDef; range: Range }) {
+function HistoryChart({ deviceId, def, range, gpuLabels }: {
+  deviceId: string; def: ChartDef; range: Range; gpuLabels: Record<string, string>;
+}) {
   const { data, error } = usePoll(
     () => Promise.all(def.metrics.map((m) => api.get<History>(`/v1/devices/${deviceId}/history`, { metric: m, range }))),
     60000,
@@ -62,7 +70,7 @@ function HistoryChart({ deviceId, def, range }: { deviceId: string; def: ChartDe
       h.series.forEach((s, i) => {
         series.push({
           key: `${def.metrics[mi]}-${JSON.stringify(s.labels)}`,
-          label: def.label(s.labels, def.metrics[mi]),
+          label: def.label(s.labels, def.metrics[mi], gpuLabels),
           slot: def.slot(s.labels, def.metrics[mi], i),
           points: s.points,
         });
@@ -90,13 +98,15 @@ interface PendingAction {
   target?: string;
 }
 
-function GpuTable({ gpus, canSetLimit, onSetLimit }: { gpus: Gpu[]; canSetLimit: boolean; onSetLimit: (g: Gpu) => void }) {
+function GpuTable({ gpus, labels, canSetLimit, onSetLimit }: {
+  gpus: Gpu[]; labels: Record<string, string>; canSetLimit: boolean; onSetLimit: (g: Gpu) => void;
+}) {
   return (
     <div className="table-wrap">
       <table>
         <thead>
           <tr>
-            <th>#</th><th>Model</th><th className="num">Temp</th><th className="num">Power</th>
+            <th>#</th><th>Model</th><th>Service</th><th className="num">Temp</th><th className="num">Power</th>
             <th className="num">Limit</th><th className="num">Util</th><th className="num">VRAM</th><th className="num">Fan</th>
             {canSetLimit && <th />}
           </tr>
@@ -108,6 +118,7 @@ function GpuTable({ gpus, canSetLimit, onSetLimit }: { gpus: Gpu[]; canSetLimit:
               <tr key={g.uuid}>
                 <td>{g.index}</td>
                 <td title={g.uuid}>{g.name.replace("NVIDIA GeForce ", "")}</td>
+                <td className={labels[g.uuid] ? "" : "muted"}>{labels[g.uuid] || "—"}</td>
                 <td className={`num ${level === "ok" ? "" : `t-${level}`}`}>{celsius(g.temperature_c)}</td>
                 <td className="num">{watts(g.power_w)}</td>
                 <td className="num" title={`min ${num(g.power_limit_min_w)} W, max ${num(g.power_limit_max_w)} W`}>{watts(g.power_limit_w)}</td>
@@ -132,6 +143,9 @@ function EditDialog({ device, onClose, onSaved }: { device: Device; onClose: () 
   const [baseline, setBaseline] = useState(String(device.baseline_watts));
   const [source, setSource] = useState(device.power_source || "estimate");
   const [plugWatts, setPlugWatts] = useState(String(device.power_source_config?.mock_watts ?? ""));
+  const gpus = device.metrics?.gpus ?? [];
+  const [labels, setLabels] = useState<Record<string, string>>(() => ({ ...(device.gpu_labels ?? {}) }));
+  const [fieldErrs, setFieldErrs] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   async function save() {
     try {
@@ -143,11 +157,16 @@ function EditDialog({ device, onClose, onSaved }: { device: Device; onClose: () 
         ...(source === "smart_plug"
           ? { power_source_config: { mock_watts: plugWatts.trim() === "" ? null : Number(plugWatts) } }
           : {}),
+        ...(gpus.length > 0
+          ? { gpu_labels: Object.fromEntries(gpus.map((g) => [g.uuid, (labels[g.uuid] ?? "").trim() || null])) }
+          : {}),
       });
       onSaved();
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+      const fields = fieldErrors(e);
+      setFieldErrs(fields);
+      setError(Object.keys(fields).length > 0 ? "Check the highlighted fields." : e instanceof Error ? e.message : String(e));
     }
   }
   return (
@@ -170,6 +189,23 @@ function EditDialog({ device, onClose, onSaved }: { device: Device; onClose: () 
           <span>Smart plug reading in watts (test value; empty uses the estimate)</span>
           <input type="number" min={0} max={10000} value={plugWatts} onChange={(e) => setPlugWatts(e.target.value)} />
         </label>
+      )}
+      {gpus.length > 0 && (
+        <fieldset className="plain">
+          <legend>What each GPU runs (shown in the GPU table and chart legends)</legend>
+          {gpus.map((g) => {
+            const err = fieldErrs[`gpu_labels.${g.uuid}`];
+            return (
+              <label className="field" key={g.uuid}>
+                <span>GPU {g.index} · {g.name.replace("NVIDIA GeForce ", "")}</span>
+                <input value={labels[g.uuid] ?? ""} maxLength={48} placeholder="e.g. Tributune worker 1"
+                  aria-invalid={err ? true : undefined}
+                  onChange={(e) => setLabels({ ...labels, [g.uuid]: e.target.value })} />
+                {err && <span className="field-error" role="alert">{err}</span>}
+              </label>
+            );
+          })}
+        </fieldset>
       )}
       {error && <div className="error-box" role="alert">{error}</div>}
       <div className="actions">
@@ -208,10 +244,14 @@ export function DeviceDetail() {
   const charts = (isRig ? RIG_CHARTS : CHARTS).filter((c) => !c.needsGpu || gpus.length > 0);
   const offlineNote = device.online ? "" : " The device is offline, so the request will fail.";
 
-  async function runAction(token: string, p: PendingAction) {
+  async function runAction(token: string, p: PendingAction): Promise<ActionOutcome> {
     const cmd = await api.post<Command>(`/v1/devices/${device!.id}/actions`, { action: p.action, params: p.params }, token);
     reloadCommands();
-    return `${actionLabel(p.action)} sent (command ${cmd.id}). ${device!.dry_run ? "Dry-run: the agent will only log it." : ""}`;
+    return {
+      message: `${actionLabel(p.action)} sent to ${device!.name}.${device!.dry_run ? " Dry-run: the agent only logs what it would run." : ""}`,
+      commands: [{ id: cmd.id, label: device!.name }],
+      goingDown: p.action === "shutdown" || p.action === "reboot",
+    };
   }
 
   async function refreshReport() {
@@ -288,7 +328,7 @@ export function DeviceDetail() {
               })}>Reduce all GPUs</button>
             )}
           </div>
-          <GpuTable gpus={gpus} canSetLimit={allowed("set_power_limit")} onSetLimit={(g) => {
+          <GpuTable gpus={gpus} labels={device.gpu_labels ?? {}} canSetLimit={allowed("set_power_limit")} onSetLimit={(g) => {
             setLimitGpu(g);
             setLimitWatts(String(Math.round(g.power_limit_w ?? g.power_default_w ?? 0)));
           }} />
@@ -318,7 +358,9 @@ export function DeviceDetail() {
           </div>
         </div>
         <div className="grid charts">
-          {charts.map((c) => <HistoryChart key={c.title} deviceId={device.id} def={c} range={range} />)}
+          {charts.map((c) => (
+            <HistoryChart key={c.title} deviceId={device.id} def={c} range={range} gpuLabels={device.gpu_labels ?? {}} />
+          ))}
         </div>
       </section>
 
@@ -425,6 +467,7 @@ export function DeviceDetail() {
           confirmLabel={pending.confirmLabel}
           danger={pending.danger}
           dryRun={device.dry_run}
+          note={pending.action === "reduce_all_gpus" ? UNTIL_REBOOT : undefined}
           onClose={() => setPending(null)}
           onConfirmed={(token) => {
             const params = pending.action === "reduce_all_gpus" ? { percent: Number(percentValue) }
@@ -447,12 +490,13 @@ export function DeviceDetail() {
 
       {limitGpu && (
         <StepUpDialog
-          title={`Power limit for GPU ${limitGpu.index}`}
+          title={`Power limit for GPU ${limitGpu.index}${device.gpu_labels?.[limitGpu.uuid] ? ` · ${device.gpu_labels[limitGpu.uuid]}` : ""}`}
           warning={`Set the power limit of ${limitGpu.name} (GPU ${limitGpu.index}) on ${device.name}. Allowed range: ${num(limitGpu.power_limit_min_w)}-${num(limitGpu.power_limit_max_w)} W, default ${num(limitGpu.power_default_w)} W.`}
           action="set_power_limit"
           target={device.id}
           confirmLabel="Apply limit"
           dryRun={device.dry_run}
+          note={UNTIL_REBOOT}
           onClose={() => setLimitGpu(null)}
           onConfirmed={(token) => runAction(token, {
             action: "set_power_limit", title: "", warning: "", confirmLabel: "", danger: false,

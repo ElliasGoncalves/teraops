@@ -70,14 +70,18 @@ describe("Overview", () => {
     const calls = mockFetch({
       "GET /v1/devices": { body: { data: [device()] } },
       "POST /v1/auth/step-up": { body: { data: { step_up_token: "stp-token", expires_at: "2026-12-17T10:05:00Z" } } },
-      "POST /v1/actions/reduce-all-gpus": { status: 202, body: { data: { batch_id: "bat_1", commands: [{ device_id: "dev_1", status: "sent" }] } } },
+      "POST /v1/actions/reduce-all-gpus": { status: 202, body: { data: { batch_id: "bat_1", commands: [{ id: "cmd_1", device_id: "dev_00000000000000000001", status: "sent" }] } } },
+      "GET /v1/commands/cmd_1": { body: { data: { id: "cmd_1", device_id: "dev_00000000000000000001", action: "reduce_all_gpus", params: {}, status: "dry_run", dry_run: true,
+        created_at: "2026-12-18T10:00:00Z", finished_at: "2026-12-18T10:00:01Z", result: { message: "would run: nvidia-smi -i GPU-a -pl 176" } } } },
     });
     renderWithRouter(<Overview />);
     await userEvent.click(await screen.findByRole("button", { name: "Reduce all GPUs" }));
+    expect(screen.getByText(/Lasts until reboot/)).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText("Password"), "correct horse battery staple");
     await userEvent.type(screen.getByLabelText("Two-factor code"), "123456");
     await userEvent.click(screen.getByRole("button", { name: "Reduce power" }));
     expect(await screen.findByText(/Sent to 1 device/)).toBeInTheDocument();
+    expect(await screen.findByText("would run: nvidia-smi -i GPU-a -pl 176")).toBeInTheDocument();
     const step = calls.find((c) => c.url === "/v1/auth/step-up")!;
     expect(JSON.parse(String(step.init.body))).toMatchObject({ action: "reduce_all_gpus", target: "fleet" });
     const reduce = calls.find((c) => c.url === "/v1/actions/reduce-all-gpus")!;

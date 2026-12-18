@@ -57,6 +57,8 @@ export interface Device {
   baseline_watts: number;
   power_source: string;
   power_source_config?: { mock_watts?: number | null };
+  /** Service label per GPU UUID (detail view only). */
+  gpu_labels?: Record<string, string>;
   summary: DeviceSummary;
   updates: {
     counts: Partial<Record<UpdateItem["category"], number>>;

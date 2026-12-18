@@ -199,6 +199,13 @@ recovery codes and push subscriptions, keeping devices, history and the audit lo
 only). Reason: a lost phone plus lost recovery codes must not mean re-installing; shell access on the server is
 already full control.
 
+## D-40 Power limits set from TeraOps last until reboot
+A limit set from TeraOps (one GPU or "Reduce all GPUs") is applied with `nvidia-smi -pl` and is gone after the
+next reboot. Boot-time defaults stay in the host's own configuration (on the GPU server a systemd unit applies
+them); the agent never edits system files to persist limits. Both dialogs say "Lasts until reboot". Reason: a
+remote panel that rewrites boot configuration could leave a host in a state nobody remembers choosing, and a
+reboot is a reliable way back to the known defaults.
+
 ## D-41 Month projection from measured average power
 Projection = energy so far this month + (energy so far / measured hours) x real hours left in the month, per
 device; below one measured hour it is "not enough data". The fleet value sums the device projections. Reason: the
@@ -220,3 +227,15 @@ only has to tell one's own browsers apart, and wrong labels are harmless because
 `/setup` pre-fills the timezone from `Intl.DateTimeFormat().resolvedOptions().timeZone` (editable) and the API
 stores it as the energy timezone when it is a valid IANA name, else UTC. Reason: daily and monthly totals are
 right from the first day without a trip to Settings.
+
+## D-45 GPU service labels are keyed by GPU UUID and stored on the device
+Labels live in a `gpu_labels` JSON column on the device (`{gpu_uuid: label}`), edited in the device's Edit
+screen; the simulator can pre-fill them on its own devices only while none are set. Reason: GPU indexes change
+when cards are added, moved or fail, the UUID does not; one small JSON column avoids a table for at most a few
+labels per device.
+
+## D-46 Action dialogs follow the command to its result
+After an action is sent, the dialog stays open and polls the command every second for up to 15 s, then shows
+"would run: <command>", "success", "failed: <message>" or "no result yet — see Audit log"; for shutdown and
+reboot "sent, machine going down" is final. Reason: "sent" alone did not say whether anything happened, and the
+dry-run text is the best check before turning dry-run off.

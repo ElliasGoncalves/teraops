@@ -151,6 +151,8 @@ class DevicePatch(BaseModel):
     power_source: str | None = Field(default=None, pattern="^(estimate|smart_plug)$")
     # Smart plug settings. Only `mock_watts` is used until a real plug driver exists (see docs/roadmap.md).
     power_source_config: dict[str, float | str | None] | None = Field(default=None, max_length=8)
+    # Service label per GPU UUID ("Tributune worker 1"); "" or null removes it. Merged with existing labels.
+    gpu_labels: dict[str, str | None] | None = Field(default=None, max_length=32)
 
 
 @router.patch("/devices/{device_id}")
@@ -175,6 +177,8 @@ async def update_device(
         if any(not isinstance(v, (int, float, type(None))) and len(str(v)) > 128 for v in config.values()):
             raise ApiError("VALIDATION_ERROR", details=[{"field": "power_source_config", "issue": "too_long"}])
         changes["power_source_config"] = config
+    if body.gpu_labels is not None:
+        changes["gpu_labels"] = svc.merge_gpu_labels(device, body.gpu_labels)
     for field in ("name", "device_type", "baseline_watts", "power_source"):
         value = getattr(body, field)
         if value is not None:

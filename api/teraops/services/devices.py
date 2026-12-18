@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from datetime import timedelta
 from typing import Any
 
@@ -79,7 +80,33 @@ def to_public(app: FastAPI, device: Device, active_alerts: int = 0, detail: bool
         out["inventory"] = device.inventory or {}
         out["updates"] = updates or {"counts": {}, "total": 0, "items": []}
         out["power_source_config"] = device.power_source_config or {}
+        out["gpu_labels"] = device.gpu_labels or {}
     return out
+
+
+GPU_UUID_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
+GPU_LABEL_MAX = 48
+
+
+def merge_gpu_labels(device: Device, updates: dict[str, str | None]) -> dict[str, str]:
+    """Apply label edits keyed by GPU UUID. Empty or null removes a label; new labels need a known GPU."""
+    known = {g.get("uuid") for g in (device.last_metrics or {}).get("gpus") or []}
+    labels = dict(device.gpu_labels or {})
+    for uuid, value in updates.items():
+        if not GPU_UUID_PATTERN.match(uuid):
+            raise ApiError("VALIDATION_ERROR", details=[{"field": f"gpu_labels.{uuid[:40]}", "issue": "invalid",
+                                                         "message": "Not a GPU UUID"}])
+        text_value = " ".join(str(value or "").split())
+        if not text_value:
+            labels.pop(uuid, None)
+            continue
+        if len(text_value) > GPU_LABEL_MAX:
+            raise ApiError("VALIDATION_ERROR", details=[{"field": f"gpu_labels.{uuid}", "issue": "too_long",
+                                                         "message": f"At most {GPU_LABEL_MAX} characters"}])
+        if uuid not in known and uuid not in labels:
+            raise ApiError("VALIDATION_ERROR", details=[{"field": f"gpu_labels.{uuid}", "issue": "unknown_gpu"}])
+        labels[uuid] = text_value
+    return labels
 
 
 def command_public(cmd: Command) -> dict[str, Any]:

@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from .db import Base, UTCDateTime, now
@@ -115,6 +115,8 @@ class Device(Base):
     baseline_watts: Mapped[float] = mapped_column(Float, default=0.0)
     power_source: Mapped[str] = mapped_column(String(20), default="estimate")  # estimate, smart_plug
     power_source_config: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # What each GPU is used for ("Tributune worker 1"), keyed by GPU UUID, never by index (indexes can change).
+    gpu_labels: Mapped[dict[str, str]] = mapped_column(JSON, default=dict, server_default=text("'{}'"))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, onupdate=now)
 

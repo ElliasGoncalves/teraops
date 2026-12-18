@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { StepUpDialog } from "../components/StepUpDialog";
+import type { ActionOutcome } from "../components/CommandResults";
+import { UNTIL_REBOOT } from "../constants";
 import { usePoll } from "../hooks";
 import { DeviceCard } from "../components/DeviceCard";
 import type { Device } from "../types";
@@ -18,12 +20,18 @@ export function Overview() {
   const [reducing, setReducing] = useState(false);
   const [percent, setPercent] = useState("80");
 
-  async function reduceFleet(token: string) {
-    const r = await api.post<{ batch_id: string; commands: { device_id: string; status: string }[] }>(
+  async function reduceFleet(token: string): Promise<ActionOutcome> {
+    const r = await api.post<{ batch_id: string; commands: { id: string; device_id: string; status: string }[] }>(
       "/v1/actions/reduce-all-gpus", { percent: Number(percent) }, token,
     );
-    if (r.commands.length === 0) return "No online device allows reducing its GPUs (see each agent.yaml).";
-    return `Sent to ${r.commands.length} device(s). Devices in dry-run only log the change; see Audit.`;
+    if (r.commands.length === 0) {
+      return { message: "No online device allows reducing its GPUs (see each agent.yaml).", commands: [] };
+    }
+    const names = new Map(list.map((d) => [d.id, d.name]));
+    return {
+      message: `Sent to ${r.commands.length} device(s).`,
+      commands: r.commands.map((c) => ({ id: c.id, label: names.get(c.device_id) ?? c.device_id })),
+    };
   }
 
   return (
@@ -69,6 +77,7 @@ export function Overview() {
           action="reduce_all_gpus"
           target="fleet"
           confirmLabel="Reduce power"
+          note={UNTIL_REBOOT}
           onConfirmed={reduceFleet}
           onClose={() => setReducing(false)}
         >

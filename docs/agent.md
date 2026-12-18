@@ -94,6 +94,24 @@ Without NVIDIA drivers the GPU list is simply empty.
 | `reduce_all_gpus` | every GPU to `percent` of its default limit, clamped to min/max | same |
 | `apply_security_updates` | `apt-get update`, then `apt-get install --only-upgrade` of security packages that are not held and not protected | not supported |
 
+Power limits set from TeraOps (`set_power_limit`, `reduce_all_gpus`) last until the next reboot. The agent
+runs `nvidia-smi -pl` only and never edits system files to persist a limit (decision D-40). Boot-time defaults
+belong to the host's own configuration; on the GPU server a systemd unit applies them, for example:
+
+```ini
+# /etc/systemd/system/gpu-power-limits.service (on the host, not managed by TeraOps)
+[Unit]
+Description=Default GPU power limits
+After=nvidia-persistenced.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/nvidia-smi -i <GPU_UUID> -pl <WATTS>
+
+[Install]
+WantedBy=multi-user.target
+```
+
 One action runs at a time. A pre-stop step that fails or times out is reported but does not block
 the shutdown, because waiting forever would be worse. Shutdown and reboot report their result before the
 machine goes down.
