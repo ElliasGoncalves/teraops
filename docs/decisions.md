@@ -278,3 +278,9 @@ The one gitleaks hit, a fixed test vector in `api/tests/conftest.py`, carries an
 history fingerprint is in `.gitleaksignore` with the reason. Reason: a public repository should not carry addresses
 that could be mistaken for a real network, and a scan of the repository should come back clean without
 switching rules off.
+
+## D-53 Example addresses in early commits are kept
+Commits 3fe4c76 and f7feae6 still contain made-up example addresses in tests and docs (Docker bridge examples,
+a 192.168.x example host, a 6.x example hop, the RFC 1918 block list); the current files use documentation ranges
+(D-52). Reason: they are made-up examples, not the owner's network, and keeping the history avoids rewriting
+every commit hash before the first push.
