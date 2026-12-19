@@ -56,8 +56,8 @@ async def test_setup_refused_through_tunnel_headers(client):
 
 
 async def test_setup_forwarded_remote_client_refused(app):
-    # The web proxy (a trusted Docker address) forwards a remote client: refused.
-    async with client_for(app, ip="172.18.0.5") as c:
+    # The web proxy (a Docker address) forwards a remote client: refused.
+    async with client_for(app, ip="172.29.79.10") as c:
         r = await c.post(
             "/v1/setup/start",
             json={"username": "admin", "password": PASSWORD},
@@ -297,8 +297,8 @@ def test_totp_window():
 
 
 async def test_lan_client_cannot_spoof_forwarded_for(app):
-    """A host on the LAN reaching the API port directly is not a trusted proxy: its X-Forwarded-For is ignored."""
-    async with client_for(app, ip="192.168.1.50") as c:
+    """Another host reaching the API port directly is not a trusted proxy: its X-Forwarded-For is ignored."""
+    async with client_for(app, ip="198.51.100.50") as c:
         r = await c.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD},
                          headers={"X-Forwarded-For": "127.0.0.1"})
         assert r.status_code == 403
@@ -323,9 +323,9 @@ async def test_web_proxy_forwards_the_client_address(clock):
         return client_ip(Request(scope))
 
     assert ip_for("172.29.79.10", "198.51.100.7") == "198.51.100.7"      # via nginx
-    assert ip_for("172.29.79.10", "6.6.6.6, 172.29.79.1") == "172.29.79.1"  # rightmost untrusted hop
+    assert ip_for("172.29.79.10", "203.0.113.66, 172.29.79.1") == "172.29.79.1"  # rightmost untrusted hop
     assert ip_for("172.29.79.1", "127.0.0.1") == "172.29.79.1"            # host via published port: no spoofing
-    assert ip_for("192.168.1.50", "127.0.0.1") == "192.168.1.50"
+    assert ip_for("198.51.100.50", "127.0.0.1") == "198.51.100.50"
 
 
 # --- Account security summary, session labels, setup timezone ---

@@ -7,6 +7,8 @@ on a phone as an app (PWA) with push notifications.
 Everything runs on your own machines. There is no third-party SaaS and no external account: the web
 app, the API, the agents and the databases are all yours.
 
+Source: <https://github.com/ElliasGoncalves/teraops>
+
 ## What it does
 
 - **Live and historical metrics** per device: CPU, RAM, disk, network, temperatures and per-GPU data
@@ -91,7 +93,12 @@ More in [docs/security.md](docs/security.md).
 
 ## Quick start
 
-Requirements: Docker with Compose v2.
+Requirements: Docker with Compose v2 and git.
+
+```sh
+git clone https://github.com/ElliasGoncalves/teraops.git
+cd teraops
+```
 
 ```powershell
 # Windows (PowerShell)

@@ -63,7 +63,7 @@ stored per user, so a code cannot be used twice (login and step-up need differen
 Setup is allowed when no user exists, the `Host` header is `localhost`/`127.0.0.1`/`[::1]`, no tunnel header
 (`CF-Connecting-IP`, `Tailscale-User-Login`) is present, and the client address (after trusted-proxy
 resolution) is loopback or a Docker bridge address. Reason: Docker Desktop delivers connections to published
-ports from the bridge gateway (for example 172.20.0.1), not 127.0.0.1. Because published ports bind to
+ports from the bridge gateway (172.29.79.1 with the default compose subnet), not 127.0.0.1. Because published ports bind to
 127.0.0.1, only this machine can produce such a connection. On a server, keep the ports on 127.0.0.1 and
 run setup through an SSH tunnel or locally before exposing the stack.
 
@@ -270,3 +270,11 @@ A card with buttons is a flex column with a growing `.card-body` and a `.card-ac
 keeps `align-items: stretch` (the `start` override on `.grid.two` is gone). Settings uses its own grid: 1 column
 on phones, 2 from 768 px, 3 from 1200 px. Reason: cards in a row then share one height and their primary buttons
 sit on one line; wrapping the body instead of making every child a flex item keeps normal margins and button widths.
+
+## D-52 Example addresses use documentation ranges; scanner false positives are listed, not hidden
+Tests and docs use only 127.0.0.1, the compose subnet 172.29.79.0/24, Docker Desktop's 192.168.65.0/24 and the
+documentation ranges (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24); GPU UUIDs in tests are obvious patterns.
+The one gitleaks hit, a fixed test vector in `api/tests/conftest.py`, carries an inline `gitleaks:allow` and its
+history fingerprint is in `.gitleaksignore` with the reason. Reason: a public repository should not carry addresses
+that could be mistaken for a real network, and a scan of the repository should come back clean without
+switching rules off.

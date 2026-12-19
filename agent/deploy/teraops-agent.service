@@ -3,7 +3,7 @@
 #   sudo systemctl daemon-reload && sudo systemctl enable --now teraops-agent
 [Unit]
 Description=TeraOps agent
-Documentation=https://github.com/<OWNER>/teraops/blob/main/docs/agent.md
+Documentation=https://github.com/ElliasGoncalves/teraops/blob/main/docs/agent.md
 Wants=network-online.target
 After=network-online.target docker.service
 

@@ -14,8 +14,9 @@ from teraops.db import Database
 from teraops.main import create_app
 from teraops.security import crypto, ratelimit
 
+# Fixed test-only values; never used outside the test suite.
 TEST_SECRET = "test-secret-key-0123456789-abcdefghijklmnopqrstuvwxyz"
-TEST_SIGNING_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+TEST_SIGNING_KEY = "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"  # gitleaks:allow (bytes 0x00-0x1f, a fixed test vector)
 PASSWORD = "correct horse battery staple"
 
 

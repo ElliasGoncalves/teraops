@@ -32,6 +32,8 @@ data/
 *.sqlite
 agent/agent.yaml
 agent/state/
+agent/state.json
+*.token
 
 # Editors and OS
 .vscode/

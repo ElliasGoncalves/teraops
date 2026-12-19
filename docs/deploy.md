@@ -13,7 +13,7 @@ Requirements: Docker Engine with the Compose plugin, git, about 2 GB RAM, and di
 (a few GB for a dozen devices).
 
 ```sh
-git clone <your repository URL> /opt/teraops
+git clone https://github.com/ElliasGoncalves/teraops.git /opt/teraops
 cd /opt/teraops
 sh scripts/gen-secrets.sh          # writes .env, prints only the names of generated keys
 ```

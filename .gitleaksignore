@@ -1,0 +1,2 @@
+# False positive: a fixed test vector (bytes 0x00-0x1f), not a secret. See docs/decisions.md D-52.
+3fe4c764f06a4d833bb66ff28d8778cb570b50e5:api/tests/conftest.py:generic-api-key:18
