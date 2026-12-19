@@ -1,6 +1,7 @@
 # TeraOps build report
 
-Status: all 13 blocks done (0 to 12). Every block ended with green tests and its own commit. This report covers
+Status: all 13 build blocks done (0 to 12), plus fix-up round 1 (blocks 13 to 17) and fix-up round 2 (blocks 18
+and 19). Every block ended with green tests and its own commit. This report covers
 what was built, how to run it, the test results, the main decisions, and what is left to do by hand.
 
 ## What was built
@@ -13,7 +14,7 @@ what was built, how to run it, the test results, the main decisions, and what is
 | Infrastructure | Compose project `teraops` with health checks and `restart: unless-stopped`: Postgres, Prometheus (30 days, 10 alert rules), Alertmanager and the web proxy, plus Grafana behind the `grafana` profile. Ports: web `127.0.0.1:7950`, API `127.0.0.1:7951`, Grafana `127.0.0.1:7952` (profile only) |
 | `simulator/` | Dev-only devices speaking the real agent protocol: gpu-server (mirrors the real host: i5-10400, 32 GB, 1 TB + 2 TB SSD, GPUs 0-4 = GTX 1660 SUPER 80 W, RTX 3070 110 W, GTX 1660 SUPER 80 W, RTX 3070 110 W, RTX 3070 110 W, with service labels), backup-server, trading-pc, notebook-1 and notebook-2, plus mock HiveOS rigs rig-1 and rig-2. All are flagged simulated, answer every command in dry-run, are off unless `SIMULATOR_ENABLED=true`, and can be removed with one command |
 | `scripts/` | `gen-secrets` (PowerShell and sh), `build-agent`, `go` (Go in Docker), `smoke-test.ps1`, `make-icons.py` |
-| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (50 entries) |
+| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (52 entries) |
 
 ## How to run it
 
@@ -33,7 +34,7 @@ The main stack is running on this desktop right now with an empty database (no a
 | Suite | Count | Result | How to run |
 |---|---|---|---|
 | API (pytest) | 150 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
-| Web (vitest) | 45 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
+| Web (vitest) | 48 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
 | Go agent | 39 | all pass, 0 skipped | `scripts\go.ps1 test ./...` |
 | Simulator | 15 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
 | End to end | 21 checks | 21 pass | `scripts\smoke-test.ps1` (about 3.5 minutes) |
@@ -81,7 +82,7 @@ Other checks:
 | Linux agent | Unit tests for apt parsing, nvidia-smi, the command plan and the action executor | Run it on a real Linux host (there is no SSH to any machine during this build) |
 | HiveOS | Tested only against recorded-format responses and the mock | Needs the real API with your token |
 | Web Push to a real browser | Payload encryption and VAPID headers tested against a captured HTTP call | Real delivery needs HTTPS and a phone |
-| The UI in a real browser | Component and page tests plus a check that the built app is served | No browser automation was run |
+| The UI in a real browser | Component and page tests, a check that the built app is served, and (round 2) a headless Edge run of the production build with mocked API data that measured the Settings, Add device and Overview card rows at 375, 900 and 1400 px | A pass by hand on a real phone |
 
 ## Problems found and fixed along the way
 
@@ -110,6 +111,13 @@ Changes from the first review in a real browser with the simulator. One commit p
 
 When the main stack was rebuilt, the simulated devices were removed and paired again, so the new GPU UUIDs and
 order start with a clean history (the admin account, settings and audit log were kept).
+
+## Fix-up round 2 (2026-12-18)
+
+| Block | Change |
+|---|---|
+| 18 | **Settings layout.** Cards in a row now share one height and their action buttons sit on one line at the bottom: cards with buttons have a growing body and an action footer, and no grid opts out of `align-items: stretch` any more. Settings has its own grid: 1 column on phones, 2 from 768 px, 3 from 1200 px. The other pages were checked: the Add device form and the Overview device cards (alert and tag chips) had the same problem and were fixed the same way; Energy, Alerts, Audit log and Device detail have no uneven card rows. Verified in headless Edge at 375, 900 and 1400 px: equal heights, aligned buttons, no horizontal scroll (D-51). |
+| 19 | **Pre-push review** (read-only; full report in `.runtime/prepush-review.md`, not tracked). gitleaks over all history and the working tree, plus scans for addresses, IDs, emails, user paths, AI mentions, commit identity and hygiene. Results: secrets PASS (one false positive, a fixed test vector, now marked), commit identity PASS, emails PASS, AI mentions PASS, hygiene PASS after cleanup. Addresses: PASS in the working tree after cleanup, but older commits still contain synthetic test and example addresses (Docker bridge examples, a 192.168.x example "LAN host", a 6.x example hop, the old RFC 1918 default ranges); history was not rewritten, so this waits for a decision. Cleanup commit `chore: pre-push cleanup`: documentation address ranges in tests and docs, `agent/state.json` and `*.token` ignored, repository links in README, deploy guide and agent unit (D-52). |
 
 ## Key decisions
 
@@ -221,9 +229,12 @@ in the Docker volumes unless you add `-v`.
 
 ## Commits
 
-Newest first; the Block 17 commit (simulator, nginx, this report) sits on top of these.
+Newest first; the commit that updates this report for round 2 sits on top of these.
 
 ```
+582cd9b chore: pre-push cleanup
+f11eb3c Align Settings, Add device and device cards: equal row heights, action buttons at the bottom of each card
+676a9ce Mirror the real GPU server in the simulator with service labels, accept large localhost cookies in nginx, update report for fix-up round 1
 c922245 Keep the top menu on one line with a compact menu, align card grids, span chart axes over the selected window, leave empty energy days blank
 4ae4eed Describe pending updates with the package summary and version change, move the repository pocket to a Source column
 f5c562c Show command results in action dialogs, mark power limits as lasting until reboot, add GPU service labels keyed by UUID

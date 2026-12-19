@@ -23,7 +23,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 16 | Fix-up 1: web layout and charts | done |
 | 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | done |
 | 18 | Fix-up 2: Settings and card rows aligned (equal heights, actions at the bottom) | done |
-| 19 | Fix-up 2: pre-push review (read-only) | in progress |
+| 19 | Fix-up 2: pre-push review (read-only) | done |
 
 ## Preflight results (Block 0)
 
@@ -33,9 +33,10 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Fix-up round 1 (blocks 13-17) is done: all suites and the smoke test pass (API 150, web 45, Go 39, simulator 15,
-smoke 21/21) and REPORT.md lists the changes. The main stack runs with the simulator for review in the browser.
-Next: the manual steps in REPORT.md, then the next review round.
+Fix-up round 2 (blocks 18-19) is done: all suites and the smoke test pass (API 150, web 48, Go 39, simulator 15,
+smoke 21/21). The pre-push review is in `.runtime/prepush-review.md` (not tracked). Waiting for a decision before
+the first push: older commits contain synthetic test and example addresses (see REPORT.md, Fix-up round 2);
+either accept them or rewrite history. Nothing has been pushed and there is no remote.
 
 ## Known issues
 
