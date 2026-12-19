@@ -57,19 +57,23 @@ export function AddDevice() {
         </div>
       </div>
       <div className="grid two">
-        <form className="card" onSubmit={submit}>
+        <form className="card with-actions" onSubmit={submit}>
           <h2>1. Name the device</h2>
-          <label className="field"><span>Name</span>
-            <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="gpu-server" required /></label>
-          <label className="field"><span>Type</span>
-            <select value={type} onChange={(e) => setType(e.target.value)}>
-              <option value="server">Server</option>
-              <option value="desktop">Desktop</option>
-              <option value="notebook">Notebook</option>
-            </select></label>
-          <p className="small muted">Mining rigs managed by HiveOS appear automatically once the HiveOS token is set.</p>
-          {error && <div className="error-box" role="alert">{error}</div>}
-          <button className="btn primary" type="submit">Create pairing code</button>
+          <div className="card-body">
+            <label className="field"><span>Name</span>
+              <input value={name} onChange={(e) => setName(e.target.value)} maxLength={64} placeholder="gpu-server" required /></label>
+            <label className="field"><span>Type</span>
+              <select value={type} onChange={(e) => setType(e.target.value)}>
+                <option value="server">Server</option>
+                <option value="desktop">Desktop</option>
+                <option value="notebook">Notebook</option>
+              </select></label>
+            <p className="small muted">Mining rigs managed by HiveOS appear automatically once the HiveOS token is set.</p>
+          </div>
+          <div className="card-actions">
+            {error && <div className="error-box" role="alert">{error}</div>}
+            <div className="row"><button className="btn primary" type="submit">Create pairing code</button></div>
+          </div>
         </form>
 
         {pairing && (

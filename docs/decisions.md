@@ -264,3 +264,9 @@ The web container sets `large_client_header_buffers 4 32k` and rewrites the `Coo
 just `teraops_session` and `teraops_csrf`. Reason: browsers send every cookie set for `localhost` by other local
 projects, which overflowed nginx's 8 KB default (400 "Request Header Or Cookie Too Large") and would also reach
 the API's own header limit; the API never needs foreign cookies. The fallback is `http://127.0.0.1:7950`.
+
+## D-51 Cards with actions use a body and a footer; grids always stretch
+A card with buttons is a flex column with a growing `.card-body` and a `.card-actions` footer, and every grid
+keeps `align-items: stretch` (the `start` override on `.grid.two` is gone). Settings uses its own grid: 1 column
+on phones, 2 from 768 px, 3 from 1200 px. Reason: cards in a row then share one height and their primary buttons
+sit on one line; wrapping the body instead of making every child a flex item keeps normal margins and button widths.

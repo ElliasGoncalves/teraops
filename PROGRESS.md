@@ -22,6 +22,8 @@ Status of the TeraOps build, block by block. Update after every block.
 | 15 | Fix-up 1: update descriptions and source column | done |
 | 16 | Fix-up 1: web layout and charts | done |
 | 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | done |
+| 18 | Fix-up 2: Settings and card rows aligned (equal heights, actions at the bottom) | done |
+| 19 | Fix-up 2: pre-push review (read-only) | in progress |
 
 ## Preflight results (Block 0)
 

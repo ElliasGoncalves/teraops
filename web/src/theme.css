@@ -126,12 +126,21 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 .grid { display: grid; gap: 12px; align-items: stretch; }
 /* Inside a grid the gap is the only spacing: no card gets a margin the first one does not have. */
 .grid > .card, .grid > .section, .grid > .tile { margin-top: 0; margin-bottom: 0; }
-.grid.two { align-items: start; }
 .grid.devices { grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); }
 .grid.tiles { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); }
 .grid.charts { grid-template-columns: repeat(auto-fill, minmax(min(100%, 460px), 1fr)); }
 .grid.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
 .chart-card { display: flex; flex-direction: column; }
+/* Settings: 3 columns wide, 2 medium, 1 on phones. */
+.grid.settings { grid-template-columns: 1fr; }
+@media (min-width: 768px) { .grid.settings { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (min-width: 1200px) { .grid.settings { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+/* A card with a body and an action footer: the body grows, so footers line up across a grid row. */
+.card.with-actions { display: flex; flex-direction: column; min-width: 0; }
+.card.with-actions > .card-body { flex: 1 1 auto; min-width: 0; }
+.card.with-actions > .card-body > :first-child { margin-top: 0; }
+.card-actions { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+.card-actions > .row { gap: 8px; }
 .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .row.between { justify-content: space-between; }
 .stack > * + * { margin-top: 12px; }
@@ -147,7 +156,7 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 .hero { font-size: 2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
 
 /* --- Device card --- */
-.device-card { display: block; color: inherit; transition: border-color 0.15s; }
+.device-card { display: flex; flex-direction: column; color: inherit; transition: border-color 0.15s; }
 .device-card:hover { text-decoration: none; border-color: #4a4d55; }
 .device-card .name { font-weight: 650; font-size: 1.02rem; }
 .device-card .meta { color: var(--text-muted); font-size: 0.8rem; }
@@ -155,7 +164,7 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 .device-card .stat .k { color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
 .device-card .stat .v { font-weight: 600; font-variant-numeric: tabular-nums; }
 .device-card.offline { opacity: 0.72; }
-.device-card .chips { margin-top: 10px; }
+.device-card .chips { margin-top: auto; padding-top: 10px; }
 
 /* --- Badges and status --- */
 .badge {

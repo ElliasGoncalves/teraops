@@ -32,8 +32,25 @@ const THRESHOLD_LABELS: Record<string, string> = {
   memory_used_percent: "RAM used (%, for 15 min)",
 };
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return <section className="card section"><h2>{title}</h2>{children}</section>;
+/** A settings card: the body grows and the action footer sits at the bottom, aligned across the grid row. */
+function Section({ title, children, actions, message }: {
+  title: string;
+  children: React.ReactNode;
+  actions?: React.ReactNode;
+  message?: React.ReactNode;
+}) {
+  return (
+    <section className="card section with-actions" aria-label={title}>
+      <h2>{title}</h2>
+      <div className="card-body">{children}</div>
+      {(actions || message) && (
+        <div className="card-actions">
+          {message}
+          {actions && <div className="row">{actions}</div>}
+        </div>
+      )}
+    </section>
+  );
 }
 
 interface SecurityInfo {
@@ -158,7 +175,7 @@ export function Settings() {
 
   const msg = (section: string) =>
     message?.section === section ? (
-      <div className={message.ok ? "info-box small" : "error-box small"} role="status" style={{ marginTop: 8 }}>{message.text}</div>
+      <div className={message.ok ? "info-box small" : "error-box small"} role="status">{message.text}</div>
     ) : null;
 
   if (error && !data) return <div className="error-box" role="alert">{error.message}</div>;
@@ -167,8 +184,9 @@ export function Settings() {
   return (
     <>
       <div className="page-head"><div><h1>Settings</h1></div></div>
-      <div className="grid two">
-        <Section title="Electricity tariff">
+      <div className="grid settings">
+        <Section title="Electricity tariff" message={<>{msg("tariff")}{msg("general")}</>}
+          actions={<button className="btn primary" onClick={saveTariff}>Save tariff</button>}>
           <label className="field"><span>Currency (ISO code)</span>
             <input value={tariff.currency} maxLength={3} {...invalid("tariff.currency")}
               onChange={(e) => setTariff({ ...tariff, currency: e.target.value.toUpperCase() })} />
@@ -193,35 +211,30 @@ export function Settings() {
               onChange={(e) => setTimezone(e.target.value)} placeholder="America/New_York" />
             <datalist id="tz-list">{timeZones().map((z) => <option key={z} value={z} />)}</datalist>
             <FieldError text={errors["general.timezone"]} /></label>
-          <button className="btn primary" onClick={saveTariff}>Save tariff</button>
-          {msg("tariff")}{msg("general")}
         </Section>
 
-        <Section title="Alert thresholds">
+        <Section title="Alert thresholds" message={msg("thresholds")}
+          actions={<button className="btn primary" onClick={saveThresholds}>Save thresholds</button>}>
           {Object.keys(THRESHOLD_LABELS).map((k) => (
             <label className="field" key={k}><span>{THRESHOLD_LABELS[k]}</span>
               <input type="number" value={thresholds[k] ?? ""} {...invalid(`thresholds.${k}`)}
                 onChange={(e) => setThresholds({ ...thresholds, [k]: e.target.value })} />
               <FieldError text={errors[`thresholds.${k}`]} /></label>
           ))}
-          <button className="btn primary" onClick={saveThresholds}>Save thresholds</button>
-          {msg("thresholds")}
         </Section>
 
-        <Section title="Push notifications">
+        <Section title="Push notifications" message={msg("push")} actions={<>
+          <button className="btn primary" onClick={togglePush} disabled={!pushSupported() || !data.push.enabled}>
+            {pushOn ? "Turn off on this device" : "Turn on for this device"}
+          </button>
+          <button className="btn" onClick={testPush} disabled={data.push.subscriptions === 0}>Send test</button>
+        </>}>
           <p className="muted small">
             Alerts are pushed to every browser or phone that turns this on. On a phone, install TeraOps first
             (browser menu → Add to Home screen). Push needs HTTPS when not on localhost.
           </p>
           <p>Server: {data.push.enabled ? "ready" : "not configured (VAPID_PRIVATE_KEY)"} · {data.push.subscriptions} subscription(s)</p>
-          <div className="row">
-            <button className="btn primary" onClick={togglePush} disabled={!pushSupported() || !data.push.enabled}>
-              {pushOn ? "Turn off on this device" : "Turn on for this device"}
-            </button>
-            <button className="btn" onClick={testPush} disabled={data.push.subscriptions === 0}>Send test</button>
-          </div>
           {!pushSupported() && <p className="small muted">This browser does not support Web Push.</p>}
-          {msg("push")}
         </Section>
 
         <Section title="HiveOS">
@@ -235,14 +248,14 @@ export function Settings() {
           {data.hiveos.last_error && <div className="warn-box small">{data.hiveos.last_error}</div>}
         </Section>
 
-        <Section title="Account security">
+        <Section title="Account security"
+          actions={<button className="btn" onClick={() => setRegenOpen(true)}>Generate new recovery codes</button>}>
           <p>Recovery codes left:{" "}
             <strong>{security.data ? `${security.data.recovery_codes_left} of ${security.data.recovery_codes_total}` : "…"}</strong>
             {security.data && security.data.recovery_codes_left <= 3 && (
               <span className="badge warning" style={{ marginLeft: 8 }}>▲ generate new codes soon</span>
             )}
           </p>
-          <button className="btn" onClick={() => setRegenOpen(true)}>Generate new recovery codes</button>
           {newCodes && (
             <div style={{ marginTop: 12 }}>
               <div className="warn-box small">Save these now. The old codes no longer work. They will not be shown again.</div>
@@ -265,10 +278,9 @@ export function Settings() {
         </Section>
 
         {data.simulator.devices > 0 && (
-          <Section title="Simulated devices">
+          <Section title="Simulated devices" message={msg("simulated")}
+            actions={<button className="btn danger" onClick={() => setRemoveSimOpen(true)}>Remove all simulated devices</button>}>
             <p>{data.simulator.devices} simulated device(s) are registered{data.simulator.enabled ? " and the simulator is enabled" : ""}.</p>
-            <button className="btn danger" onClick={() => setRemoveSimOpen(true)}>Remove all simulated devices</button>
-            {msg("simulated")}
           </Section>
         )}
       </div>

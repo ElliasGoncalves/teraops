@@ -71,6 +71,38 @@ describe("Settings", () => {
     const label = await screen.findByText("Edge on Windows");
     expect(label).toHaveAttribute("title", EDGE);
   });
+
+  it("puts each card's actions in a footer at the end of the card", async () => {
+    mockFetch(settingsHandlers({
+      "GET /v1/settings": { body: { data: { ...SETTINGS, simulator: { enabled: true, devices: 7 } } } },
+    }));
+    const { container } = renderWithRouter(<Settings />);
+    await screen.findByText("10 of 10");
+    const grid = container.querySelector(".grid.settings")!;
+    expect(grid).not.toBeNull();
+    const cards = [...grid.children];
+    expect(cards.map((c) => c.querySelector("h2")?.textContent)).toEqual([
+      "Electricity tariff", "Alert thresholds", "Push notifications", "HiveOS", "Account security", "Simulated devices",
+    ]);
+    for (const card of cards) {
+      expect(card).toHaveClass("card", "with-actions");
+      expect(card.querySelector(":scope > .card-body")).not.toBeNull();
+    }
+    const footerButtons: Record<string, string[]> = {
+      "Electricity tariff": ["Save tariff"],
+      "Alert thresholds": ["Save thresholds"],
+      "Push notifications": ["Turn on for this device", "Send test"],
+      "Account security": ["Generate new recovery codes"],
+      "Simulated devices": ["Remove all simulated devices"],
+    };
+    for (const [title, buttons] of Object.entries(footerButtons)) {
+      const card = screen.getByRole("region", { name: title });
+      const footer = card.lastElementChild!;
+      expect(footer).toHaveClass("card-actions");
+      expect([...footer.querySelectorAll("button")].map((b) => b.textContent)).toEqual(buttons);
+    }
+    expect(screen.getByRole("region", { name: "HiveOS" }).querySelector(".card-actions")).toBeNull();
+  });
 });
 
 describe("Setup", () => {

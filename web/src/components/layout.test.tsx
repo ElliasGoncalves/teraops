@@ -141,5 +141,34 @@ describe("Top navigation", () => {
     for (const card of container.querySelectorAll(".grid > *")) {
       expect(getComputedStyle(card).marginTop).toBe("0px");
     }
+    // Every grid stretches its cards to the row height; none opts out.
+    expect(getComputedStyle(container.querySelector(".grid.two")!).alignItems).toBe("stretch");
+    expect(css).not.toMatch(/\.grid[^{]*\{[^}]*align-items:\s*start/);
+  });
+
+  it("grows the card body so action footers line up across a row", () => {
+    const style = document.createElement("style");
+    style.dataset.test = "theme";
+    style.textContent = css;
+    document.head.appendChild(style);
+    const { container } = render(
+      <div className="grid settings">
+        <section className="card section with-actions"><h2>A</h2><div className="card-body">x</div>
+          <div className="card-actions"><div className="row"><button>Save</button></div></div></section>
+        <a className="card device-card" href="/d"><div className="stats" /><div className="row chips" /></a>
+      </div>,
+    );
+    const card = container.querySelector(".with-actions")!;
+    expect(getComputedStyle(card).display).toBe("flex");
+    expect(getComputedStyle(card).flexDirection).toBe("column");
+    expect(getComputedStyle(card.querySelector(".card-body")!).flexGrow).toBe("1");
+    expect(getComputedStyle(container.querySelector(".device-card")!).flexDirection).toBe("column");
+    expect(getComputedStyle(container.querySelector(".device-card .chips")!).marginTop).toBe("auto");
+  });
+
+  it("uses 1 settings column on phones, 2 on medium and 3 on wide screens", () => {
+    expect(css).toMatch(/\.grid\.settings \{ grid-template-columns: 1fr; \}/);
+    expect(css).toMatch(/@media \(min-width: 768px\) \{ \.grid\.settings \{ grid-template-columns: repeat\(2, minmax\(0, 1fr\)\); \} \}/);
+    expect(css).toMatch(/@media \(min-width: 1200px\) \{ \.grid\.settings \{ grid-template-columns: repeat\(3, minmax\(0, 1fr\)\); \} \}/);
   });
 });
