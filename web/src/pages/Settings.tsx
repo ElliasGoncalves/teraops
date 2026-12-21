@@ -30,6 +30,12 @@ const THRESHOLD_LABELS: Record<string, string> = {
   cpu_temp_warning: "CPU temperature warning (°C, for 5 min)",
   disk_used_percent: "Disk used (%)",
   memory_used_percent: "RAM used (%, for 15 min)",
+  disk_hdd_temp_warning: "HDD temperature warning (°C, for 5 min)",
+  disk_hdd_temp_critical: "HDD temperature critical (°C, for 5 min)",
+  disk_ssd_temp_warning: "SATA SSD temperature warning (°C, for 5 min)",
+  disk_ssd_temp_critical: "SATA SSD temperature critical (°C, for 5 min)",
+  disk_nvme_temp_warning: "NVMe temperature warning (°C, for 5 min)",
+  disk_nvme_temp_critical: "NVMe temperature critical (°C, for 5 min)",
 };
 
 /** A settings card: the body grows and the action footer sits at the bottom, aligned across the grid row. */

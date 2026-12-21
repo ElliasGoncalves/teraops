@@ -14,6 +14,10 @@ Source: <https://github.com/ElliasGoncalves/teraops>
 - **Live and historical metrics** per device: CPU, RAM, disk, network, temperatures and per-GPU data
   (temperature, power draw, power limit, utilisation, VRAM, fan). History (up to 30 days) shows when a
   machine needs more RAM, a bigger SSD or a better GPU.
+- **Physical disks** (Linux, read-only): one card per disk with model, type, size, mounts, temperature, SMART
+  health and counters, power-on hours and live MB/s, IOPS and busy %; per-disk history; a live "Top disk
+  users" table by Docker container or process; alerts for heat, growing bad sectors, cable CRC errors and
+  SMART failure. Never wakes a sleeping disk.
 - **Pending OS updates** per device (Linux apt, Windows Update): count, type (security, driver,
   feature, other) and a short description. Notify only; never auto-install.
 - **Energy**: estimated watts, kWh and cost per device and in total (today, month, month projection).

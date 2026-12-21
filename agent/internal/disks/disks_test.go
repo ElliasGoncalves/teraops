@@ -627,3 +627,10 @@ func TestTopUsersKeepsOnlyTen(t *testing.T) {
 		t.Fatalf("want the 10 busiest, busiest first: %d %+v", len(top), top[0])
 	}
 }
+
+func TestStableIDMatchesTheSimulator(t *testing.T) {
+	// simulator/tests/test_sim.py derives the same id for this made-up WWN.
+	if id, src := StableID("5000c0de0000a001", "", "", ""); id != "dsk_df211157c0d83138" || src != "wwn" {
+		t.Fatalf("got %s %s", id, src)
+	}
+}

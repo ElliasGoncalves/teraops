@@ -69,6 +69,82 @@ class ServiceStatus(_Model):
     up: bool
 
 
+DISK_ID_PATTERN = r"^dsk_[0-9a-f]{16}$"
+
+
+class DiskIO(_Model):
+    read_bytes_per_s: float = Field(default=0, ge=0)
+    write_bytes_per_s: float = Field(default=0, ge=0)
+    read_iops: float = Field(default=0, ge=0)
+    write_iops: float = Field(default=0, ge=0)
+    busy_percent: float = Field(default=0, ge=0, le=100)
+    latency_ms: float | None = Field(default=None, ge=0)
+
+
+class DiskSmart(_Model):
+    state: Literal["ok", "standby", "unavailable", "pending"] = "pending"
+    reason: str = Field(default="", max_length=32)
+    hint: str = Field(default="", max_length=120)
+    checked_at: str | None = Field(default=None, max_length=40)
+    collected_at: str | None = Field(default=None, max_length=40)
+    passed: bool | None = None
+    power_on_hours: int | None = Field(default=None, ge=0)
+    reallocated_sectors: int | None = Field(default=None, ge=0)
+    pending_sectors: int | None = Field(default=None, ge=0)
+    offline_uncorrectable: int | None = Field(default=None, ge=0)
+    udma_crc_errors: int | None = Field(default=None, ge=0)
+    critical_warning: int | None = Field(default=None, ge=0, le=255)
+    media_errors: int | None = Field(default=None, ge=0)
+    percentage_used: int | None = Field(default=None, ge=0, le=255)
+    unsafe_shutdowns: int | None = Field(default=None, ge=0)
+    temperature_c: float | None = Field(default=None, ge=-50, le=150)
+
+
+class PhysicalDiskSample(_Model):
+    id: str = Field(pattern=DISK_ID_PATTERN)
+    id_source: Literal["wwn", "serial", "path"] = "path"
+    name: str = Field(default="", max_length=32)
+    model: str = Field(default="", max_length=80)
+    serial: str = Field(default="", max_length=80)
+    wwn: str = Field(default="", max_length=64)
+    size_bytes: int = Field(default=0, ge=0)
+    type: Literal["hdd", "ssd", "nvme"] = "ssd"
+    transport: Literal["sata", "nvme", "usb", "sas", "virtio", "other"] = "other"
+    mounts: list[str] = Field(default_factory=list, max_length=32)
+    temperature_c: float | None = Field(default=None, ge=-50, le=150)
+    temperature_source: Literal["drivetemp", "nvme", "smart", "none"] = "none"
+    temperature_at: str | None = Field(default=None, max_length=40)
+    io: DiskIO | None = None
+    smart: DiskSmart = Field(default_factory=DiskSmart)
+
+    @field_validator("mounts")
+    @classmethod
+    def _short_mounts(cls, value: list[str]) -> list[str]:
+        return [m[:128] for m in value]
+
+
+class DiskUser(_Model):
+    kind: Literal["container", "process"]
+    name: str = Field(max_length=128)
+    pid: int | None = Field(default=None, ge=0)
+    processes: int | None = Field(default=None, ge=0)
+    read_bytes_per_s: float = Field(default=0, ge=0)
+    write_bytes_per_s: float = Field(default=0, ge=0)
+
+
+class ContainerIO(_Model):
+    name: str = Field(max_length=128)
+    read_bytes_per_s: float = Field(default=0, ge=0)
+    write_bytes_per_s: float = Field(default=0, ge=0)
+
+
+class DiskMonitorStatus(_Model):
+    supported: bool = False
+    note: str = Field(default="", max_length=40)
+    smart_hint: str = Field(default="", max_length=120)
+    top_users_hint: str = Field(default="", max_length=120)
+
+
 class MetricsSample(_Model):
     cpu: CpuSample
     memory: MemorySample
@@ -77,6 +153,11 @@ class MetricsSample(_Model):
     gpus: list[GpuSample] = Field(default_factory=list, max_length=16)
     services: list[ServiceStatus] = Field(default_factory=list, max_length=64)
     uptime_seconds: int | None = Field(default=None, ge=0)
+    physical_disks: list[PhysicalDiskSample] = Field(default_factory=list, max_length=32)
+    disk_top: list[DiskUser] = Field(default_factory=list, max_length=10)
+    container_io: list[ContainerIO] = Field(default_factory=list, max_length=64)
+    # None for agents older than 0.2.0, which do not monitor physical disks.
+    disk_monitor: DiskMonitorStatus | None = None
 
 
 class UpdateItem(_Model):

@@ -10,8 +10,8 @@ const TYPE_LABEL: Record<Device["device_type"], string> = {
   rig: "Mining rig",
 };
 
-function Temp({ value }: { value: number | null }) {
-  const level = tempLevel(value);
+function Temp({ value, warn, crit }: { value: number | null | undefined; warn?: number; crit?: number }) {
+  const level = tempLevel(value, warn, crit);
   return <span className={level === "ok" ? "" : `t-${level}`}>{celsius(value)}{level === "critical" ? " ▲" : ""}</span>;
 }
 
@@ -50,12 +50,20 @@ export function DeviceCard({ device }: { device: Device }) {
             <div className="stat"><div className="k">RAM</div><div className="v">{percent(s.memory_used_percent)}</div></div>
             <div className="stat"><div className="k">Disk max</div><div className="v">{percent(s.disk_max_used_percent)}</div></div>
             <div className="stat"><div className="k">Updates</div><div className="v">{device.updates.total || "0"}</div></div>
+            {(s.disk_count ?? 0) > 0 && (
+              // Coloured by the lowest default (HDD) limits: a precise per-disk view is on the detail page.
+              <div className="stat"><div className="k">Disk max temp</div>
+                <div className="v"><Temp value={s.disk_max_temperature_c} warn={50} crit={55} /></div></div>
+            )}
           </>
         )}
       </div>
       <div className="row chips">
         {device.active_alerts > 0 && (
           <span className="badge critical"><span aria-hidden="true">▲</span>{device.active_alerts} alert{device.active_alerts > 1 ? "s" : ""}</span>
+        )}
+        {(s.disks_unhealthy ?? 0) > 0 && (
+          <span className="badge critical"><span aria-hidden="true">▲</span>{s.disks_unhealthy} disk{(s.disks_unhealthy ?? 0) > 1 ? "s" : ""} not healthy</span>
         )}
         {security > 0 && <span className="badge warning"><span aria-hidden="true">!</span>{security} security update{security > 1 ? "s" : ""}</span>}
         {device.simulated && <SimulatedBadge />}

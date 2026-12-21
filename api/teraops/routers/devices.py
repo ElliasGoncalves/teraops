@@ -8,17 +8,18 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
 from ..db import now
 from ..deps import AuthContext, consume_step_up, get_db, require_user, settings_of
 from ..envelope import ApiError, iso, new_id, ok, page
-from ..models import Alert, Command, Device, PairingCode
+from ..models import Alert, Command, Device, DeviceDisk, PairingCode
 from ..schemas import DEVICE_TYPES, KNOWN_ACTIONS
 from ..security.crypto import token_hash
 from ..services import devices as svc
+from ..services import disks as disk_svc
 from ..services.prom import device_history
 
 router = APIRouter(prefix="/v1", tags=["devices"])
@@ -140,7 +141,30 @@ async def device_detail(
 ):
     device = await get_device(db, device_id)
     counts = await alert_counts(db)
-    return ok(svc.to_public(request.app, device, counts.get(device.id, 0), detail=True))
+    out = svc.to_public(request.app, device, counts.get(device.id, 0), detail=True)
+    out["disks"] = await device_disks(db, device)
+    return ok(out)
+
+
+async def device_disks(db: AsyncSession, device: Device) -> list[dict]:
+    rows = (await db.scalars(select(DeviceDisk).where(DeviceDisk.device_id == device.id))).all()
+    return disk_svc.public(device, list(rows))
+
+
+@router.get("/devices/{device_id}/disks")
+async def device_disks_live(
+    device_id: str, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    """Disk cards plus the live top disk users, for the Disks section's own refresh."""
+    device = await get_device(db, device_id)
+    m = device.last_metrics or {}
+    return ok({
+        "disks": await device_disks(db, device),
+        "top": m.get("disk_top") or [],
+        "monitor": m.get("disk_monitor"),
+        "received_at": m.get("received_at"),
+        "online": svc.is_online(request.app, device),
+    })
 
 
 class DevicePatch(BaseModel):
@@ -213,6 +237,7 @@ async def remove_device(
     await consume_step_up(request, db, auth, "remove_device", device.id)
     await request.app.state.hub.disconnect(device.id)
     name = device.name
+    await db.execute(delete(DeviceDisk).where(DeviceDisk.device_id == device.id))
     await db.delete(device)
     await audit.record(db, action="device_remove", result="success", actor_id=auth.user.id,
                        actor_name=auth.user.username, device_id=device_id, target=name, ip=auth.ip, commit=False)
@@ -317,11 +342,12 @@ async def history(
     request: Request,
     metric: str = Query(max_length=32),
     range: str = Query(default="24h", max_length=4),  # noqa: A002 - public query name
+    disk: str | None = Query(default=None, max_length=24),
     auth: AuthContext = Depends(require_user),
     db: AsyncSession = Depends(get_db),
 ):
     await get_device(db, device_id)
-    return ok(await device_history(request.app.state.prom, device_id, metric, range))
+    return ok(await device_history(request.app.state.prom, device_id, metric, range, disk))
 
 
 __all__ = ["router", "create_pairing", "normalize_pairing_code", "DEVICE_TYPES"]

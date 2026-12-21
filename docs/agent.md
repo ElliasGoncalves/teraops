@@ -66,6 +66,10 @@ See [`agent/deploy/agent.example.yaml`](../agent/deploy/agent.example.yaml). Mai
 | `pre_stop` | `[]` | Commands run before shutdown/reboot, each with a `timeout` (default 2 m, max 30 m) |
 | `updates.never_upgrade` | kernel and NVIDIA patterns | Packages TeraOps never upgrades, on top of apt holds |
 | `nvidia_smi` | `nvidia-smi` | Path of nvidia-smi |
+| `disks.enabled` | `true` | Physical disk monitoring (Linux) |
+| `disks.smartctl` | `smartctl` | Path of smartctl |
+| `disks.smart_interval` | `10m` | SMART poll period (1 m to 24 h) |
+| `disks.top_users` | `true` | Report which containers and processes do the disk I/O |
 
 Service names and targets may only contain letters, digits and `. _ @ -`.
 
@@ -82,6 +86,53 @@ Service names and targets may only contain letters, digits and `. _ @ -`.
 
 Network rates sum physical interfaces only (loopback, Docker, VPN and virtual adapters are excluded).
 Without NVIDIA drivers the GPU list is simply empty.
+
+## Physical disks (Linux, read-only)
+
+Agent 0.2.0 reports every physical disk: model, size, type (HDD, SATA SSD, NVMe, USB...), transport, the mounts
+on it, temperature, SMART health and live I/O. It only reads: it never writes to a disk, never changes SMART
+settings and never wakes a sleeping disk (D-56). On Windows the section says "Linux only" (D-57).
+
+| Data | Read from | How often |
+|---|---|---|
+| Disk list, model, size, rotational, WWN, serial | `/sys/block/*`, udev database `/run/udev/data/b<major>:<minor>` | every sample (15 s) |
+| Which disk a mount lives on | `/proc/self/mounts`, partitions and `slaves/` (LVM, LUKS, md) | every sample |
+| Temperature | `drivetemp` (SATA) or `nvme` hwmon sensors in `/sys/class/hwmon`; fallback: the SMART value | every sample (an idle HDD keeps its last reading) |
+| SMART | `smartctl --json -a -n standby /dev/<disk>` (`-d sat` retry for USB bridges) | every 10 min |
+| Read/write MB/s, IOPS, busy %, latency | `/proc/diskstats` | every sample |
+| Top disk users | `/proc/<pid>/io` and `/proc/<pid>/cgroup`; container names from `/var/lib/docker/containers/<id>/config.v2.json` (never the Docker socket) | every sample |
+
+Skipped devices: `loop`, `ram`, `zram`, `dm-*` (their I/O is counted on the physical disk below), `md`, `sr`,
+`fd`, `nbd`, `zd`, `rbd`, `drbd`. Disks are identified by an opaque ID (`dsk_` + 16 hex digits of a SHA-256 of
+the WWN, else model + serial), never by `sdX` (D-55); serials stay in the TeraOps database and are never
+Prometheus labels.
+
+SMART values sent: overall pass/fail, power-on hours, and for ATA disks attributes 5 (reallocated), 197
+(pending), 198 (offline uncorrectable) and 199 (UDMA CRC errors); for NVMe `critical_warning`, `media_errors`,
+`percentage_used`, `unsafe_shutdowns`. Top disk users are the 10 busiest containers or processes at the moment;
+per-process values never go to Prometheus, only per-container rates (at most 64 containers).
+
+When something is missing the agent says why, and the device page shows it:
+
+| Shown | Cause | Fix |
+|---|---|---|
+| "install smartmontools" | `smartctl` not found | `sudo apt install smartmontools` (7.0 or later, for `--json`) |
+| "needs root or CAP_SYS_RAWIO" | SMART ioctl refused | run the agent as root (the provided unit does) |
+| "not available via USB bridge" | the USB enclosure does not pass SMART through | nothing to do; temperature and I/O still work |
+| "standby, last value from <time>" | the disk is spun down | none: TeraOps waits until it wakes up |
+| temperature "not available" | no sensor and no SMART value | load `drivetemp` (below) |
+| top users hint | not root: other users' `/proc/<pid>/io` is unreadable | run as root |
+
+### Server requirements
+
+- `smartmontools` 7.0 or later: `sudo apt install smartmontools`. The agent does not need `smartd`.
+- The `drivetemp` kernel module for SATA temperatures without SMART polling (NVMe has its own sensor):
+  `sudo modprobe drivetemp`, and to keep it after a reboot
+  `echo drivetemp | sudo tee /etc/modules-load.d/drivetemp.conf`.
+- The agent runs as root through the provided systemd unit. Root brings `CAP_SYS_RAWIO` (SMART ioctls), read
+  access to every `/proc/<pid>/io` and to `/var/lib/docker/containers`. Running as another user is possible
+  only with `CAP_SYS_RAWIO` plus `CAP_DAC_READ_SEARCH` and `CAP_SYS_PTRACE` (for `/proc/<pid>/io`); the rest of
+  the agent (RAPL, power limits, apt, shutdown) needs root anyway, so root is the supported setup.
 
 ## Actions
 
@@ -118,5 +169,5 @@ machine goes down.
 
 ## Permissions
 
-On Linux run the agent as root (systemd unit provided): RAPL counters, power limits, apt and shutdown need
-it. On Windows a normal user can report metrics and pending updates; actions need an elevated service.
+On Linux run the agent as root (systemd unit provided): RAPL counters, power limits, apt, shutdown, SMART
+(`CAP_SYS_RAWIO`) and the per-process disk I/O need it. On Windows a normal user can report metrics and pending updates; actions need an elevated service.

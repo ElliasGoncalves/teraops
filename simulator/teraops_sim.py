@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import json
 import logging
 import math
@@ -39,7 +40,7 @@ DATA = Path(os.environ.get("SIM_DATA_DIR", "/data"))
 STATE_FILE = DATA / "state.json"
 CONTROL_FILE = DATA / "control.json"
 METRICS_INTERVAL = float(os.environ.get("SIM_METRICS_INTERVAL", "15"))
-VERSION = "sim-0.1.0"
+VERSION = "sim-0.2.0"
 CLOCK_SKEW = 30
 GIB = 1024**3
 GB = 1000**3  # disk sizes are sold in decimal units: a "1 TB" SSD is 10^12 bytes
@@ -62,6 +63,30 @@ class SimGpu:
 
 
 @dataclass
+class SimDisk:
+    """A physical disk with made-up identity: serials and WWNs here never belong to real hardware."""
+
+    model: str
+    serial: str
+    wwn: str
+    size_gb: int
+    disk_type: str  # hdd, ssd, nvme
+    transport: str  # sata, nvme, usb
+    mounts: list[str]
+    name: str
+    temp: float  # typical temperature (°C)
+    power_on_hours: int
+    reallocated: int = 0
+    crc_start: int = 0
+    crc_rising: bool = False  # +1 two minutes after start, then every 30 minutes: exercises the CRC alert
+    io_scale: float = 1.0
+
+    def disk_id(self) -> str:
+        # Same derivation as the agent (see agent/internal/disks): sha256 over "wwn:<hex>", first 8 bytes.
+        return "dsk_" + hashlib.sha256(f"wwn:{self.wwn}".encode()).hexdigest()[:16]
+
+
+@dataclass
 class SimDevice:
     name: str
     device_type: str
@@ -79,6 +104,9 @@ class SimDevice:
     updates: list[dict[str, Any]] = field(default_factory=list)
     base_load: float = 20.0
     rapl: bool = False
+    physical_disks: list[SimDisk] = field(default_factory=list)
+    # Who does the disk I/O: (kind, name, typical read MB/s, typical write MB/s).
+    disk_users: list[tuple[str, str, float, float]] = field(default_factory=list)
 
     def gpu_uuid(self, gpu: SimGpu) -> str:
         # Made-up but stable, in the nvidia-smi format; derived from the device name and slot, never a real card.
@@ -126,6 +154,18 @@ WIN_UPDATES = [
      "description": "NVIDIA - Display - 32.0.15.7283"},
 ]
 
+GPU_SERVER_DISKS = [
+    SimDisk("Samsung SSD 870 EVO 1TB", "SIM0SSD0000001", "5000c0de0000a001", 1000, "ssd", "sata", ["/", "/boot/efi"],
+            "sda", 34, 9120),
+    SimDisk("Samsung SSD 870 EVO 2TB", "SIM0SSD0000002", "5000c0de0000a002", 2000, "ssd", "sata", ["/data"],
+            "sdb", 36, 7410, io_scale=2.5),
+]
+BACKUP_DISKS = [
+    SimDisk("Crucial MX500 250GB", "SIM0SSD0000003", "5000c0de0000b001", 250, "ssd", "sata", ["/"], "sda", 31, 21010),
+    SimDisk("WDC WD80EFZZ-68BTXN0", "SIM0HDD0000004", "5000c0de0000b002", 8000, "hdd", "sata", ["/backup"], "sdb",
+            39, 26300, crc_start=3, crc_rising=True, io_scale=4.0),
+]
+
 DEVICES = [
     # Mirrors the real GPU server so screenshots are faithful: i5-10400 (6 cores / 12 threads), 32 GB RAM,
     # / on a 1 TB SSD, /data on a 2 TB SSD, GPUs in the host's index order with their usual power limits.
@@ -136,11 +176,15 @@ DEVICES = [
               actions=["set_power_limit", "reduce_all_gpus", "restart_service", "reboot", "shutdown",
                        "apply_security_updates"],
               services=[("ollama", "docker"), ("comfyui", "docker"), ("nvidia-persistenced", "systemd")],
-              updates=APT_UPDATES, base_load=35, rapl=True),
+              updates=APT_UPDATES, base_load=35, rapl=True, physical_disks=GPU_SERVER_DISKS,
+              disk_users=[("container", "ollama", 6.0, 0.2), ("container", "comfyui", 2.5, 1.2),
+                          ("container", "teraops-prometheus-1", 0.1, 0.9), ("process", "rsync", 0.0, 0.0)]),
     SimDevice("backup-server", "server", "linux", 8, 32, [("/", 250, 0.22), ("/backup", 8000, 0.81)],
               actions=["restart_service", "reboot", "apply_security_updates"],
               services=[("restic-backup", "systemd"), ("smbd", "systemd")],
-              updates=APT_UPDATES[:3] + APT_UPDATES[4:], base_load=8, rapl=True),
+              updates=APT_UPDATES[:3] + APT_UPDATES[4:], base_load=8, rapl=True, physical_disks=BACKUP_DISKS,
+              disk_users=[("process", "restic", 38.0, 1.5), ("process", "smbd", 3.0, 6.0),
+                          ("process", "journald", 0.0, 0.1)]),
     SimDevice("trading-pc", "desktop", "windows", 16, 64, [("C:", 1000, 0.48), ("D:", 2000, 0.35)],
               gpus=[SimGpu(0, "NVIDIA GeForce RTX 3060", 170, 100, 212, 170, 12)],
               actions=["set_power_limit", "reduce_all_gpus"], updates=WIN_UPDATES, base_load=18),
@@ -175,6 +219,72 @@ def control() -> dict[str, Any]:
 
 
 # --- Samples ---
+
+
+STARTED = time.time()
+SMART_INTERVAL = 600  # the agent reads SMART every 10 minutes
+
+
+# The first CRC step comes after the device has paired and reported the lower value, so the alert sees a rise.
+CRC_FIRST = 120
+
+
+def crc_count(disk: SimDisk, t: float) -> int:
+    if not disk.crc_rising:
+        return disk.crc_start
+    elapsed = t - STARTED
+    return disk.crc_start + (1 if elapsed >= CRC_FIRST else 0) + int(max(0.0, elapsed - CRC_FIRST) // 1800)
+
+
+def smart_checked_at(disk: SimDisk, t: float) -> float:
+    """Time of the SMART read the sample reflects: every 10 minutes, plus when the CRC count changed."""
+    checked = STARTED + ((t - STARTED) // SMART_INTERVAL) * SMART_INTERVAL
+    elapsed = t - STARTED
+    if disk.crc_rising and elapsed >= CRC_FIRST:
+        last_change = STARTED + CRC_FIRST + (max(0.0, elapsed - CRC_FIRST) // 1800) * 1800
+        checked = max(checked, last_change)
+    return checked
+
+
+def disk_sample(dev: SimDevice, disk: SimDisk, t: float) -> dict[str, Any]:
+    wave = math.sin(t / 300.0 + disk.size_gb)
+    busy = max(0.0, min(100.0, (12 + 10 * wave) * disk.io_scale / 2 + random.uniform(0, 3)))
+    read = max(0.0, (4 + 3 * wave) * disk.io_scale * 1e6 + random.uniform(0, 3e5))
+    write = max(0.0, (2 + 2 * math.cos(t / 200.0)) * disk.io_scale * 1e6 + random.uniform(0, 2e5))
+    checked = smart_checked_at(disk, t)
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(checked))
+    temp = round(disk.temp + 2 * wave + random.uniform(-0.3, 0.3), 1)
+    smart = {"state": "ok", "checked_at": stamp, "collected_at": stamp, "passed": True,
+             "power_on_hours": disk.power_on_hours + int((t - STARTED) // 3600),
+             "reallocated_sectors": disk.reallocated, "pending_sectors": 0, "offline_uncorrectable": 0,
+             "udma_crc_errors": crc_count(disk, t), "temperature_c": temp}
+    return {
+        "id": disk.disk_id(), "id_source": "wwn", "name": disk.name, "model": disk.model, "serial": disk.serial,
+        "wwn": disk.wwn, "size_bytes": disk.size_gb * GB, "type": disk.disk_type, "transport": disk.transport,
+        "mounts": disk.mounts, "temperature_c": temp, "temperature_source": "drivetemp",
+        "io": {"read_bytes_per_s": round(read), "write_bytes_per_s": round(write),
+               "read_iops": round(read / 65536, 1), "write_iops": round(write / 32768, 1),
+               "busy_percent": round(busy, 1), "latency_ms": round(0.4 + busy / 40 * (8 if disk.disk_type == "hdd" else 1), 2)},
+        "smart": smart,
+    }
+
+
+def disk_users_for(dev: SimDevice, t: float) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    users, containers = [], []
+    for i, (kind, name, read_mb, write_mb) in enumerate(dev.disk_users):
+        f = 0.6 + 0.4 * (1 + math.sin(t / 120.0 + i)) / 2
+        read, write = round(read_mb * 1e6 * f), round(write_mb * 1e6 * f)
+        if kind == "container":
+            containers.append({"name": name, "read_bytes_per_s": read, "write_bytes_per_s": write})
+        if read + write > 0:
+            entry = {"kind": kind, "name": name, "read_bytes_per_s": read, "write_bytes_per_s": write}
+            if kind == "process":
+                entry["pid"] = 1000 + 37 * i
+            else:
+                entry["processes"] = 1 + i % 3
+            users.append(entry)
+    users.sort(key=lambda u: -(u["read_bytes_per_s"] + u["write_bytes_per_s"]))
+    return users[:10], containers
 
 
 def metrics_for(dev: SimDevice, t: float, limits: dict[int, float]) -> dict[str, Any]:
@@ -215,7 +325,17 @@ def metrics_for(dev: SimDevice, t: float, limits: dict[int, float]) -> dict[str,
         "gpus": gpus,
         "services": [{"name": n, "up": True} for n, _ in dev.services],
         "uptime_seconds": int(t) % (40 * 86400),
+        **disk_fields(dev, t),
     }
+
+
+def disk_fields(dev: SimDevice, t: float) -> dict[str, Any]:
+    if dev.os != "linux":
+        return {"physical_disks": [], "disk_top": [], "container_io": [],
+                "disk_monitor": {"supported": False, "note": "linux_only"}}
+    top, containers = disk_users_for(dev, t)
+    return {"physical_disks": [disk_sample(dev, d, t) for d in dev.physical_disks], "disk_top": top,
+            "container_io": containers, "disk_monitor": {"supported": True}}
 
 
 def report_for(dev: SimDevice) -> dict[str, Any]:

@@ -15,6 +15,7 @@ from .. import audit
 from ..db import now
 from ..envelope import ApiError, iso, new_id
 from ..models import Command, Device
+from . import disks as disk_svc
 from .signing import CommandSigner
 
 log = logging.getLogger("teraops.devices")
@@ -48,6 +49,7 @@ def summary(device: Device) -> dict[str, Any]:
         "power_w": m.get("power_w"),
         "hashrate_hs": rig.get("hashrate_hs"),
         "uptime_seconds": m.get("uptime_seconds"),
+        **disk_svc.summary_fields(m),
     }
 
 
@@ -236,10 +238,12 @@ async def remove_simulated(app: FastAPI | None, db) -> list[str]:
     """
     from sqlalchemy import delete, select
 
-    from ..models import Alert, EnergyDaily, PairingCode
+    from ..models import Alert, DeviceDisk, EnergyDaily, PairingCode
 
     devices = (await db.scalars(select(Device).where(Device.simulated.is_(True)))).all()
     ids = [d.id for d in devices]
+    if ids:
+        await db.execute(delete(DeviceDisk).where(DeviceDisk.device_id.in_(ids)))
     for d in devices:
         if app is not None:
             await app.state.hub.disconnect(d.id)

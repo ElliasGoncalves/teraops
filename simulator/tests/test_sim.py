@@ -154,3 +154,50 @@ def test_offline_and_status_commands(capsys):
     assert sim.main(["status"]) == 0
     assert "not paired" in capsys.readouterr().out
     assert sim.main(["bogus"]) == 2
+
+
+def test_physical_disks_mirror_the_hosts_with_made_up_identities():
+    t = time.time()
+    gpu = sim.metrics_for(sim.BY_NAME["gpu-server"], t, {})
+    MetricsSample.model_validate(gpu)  # the API accepts it
+    disks = gpu["physical_disks"]
+    assert [(d["model"], d["type"], d["transport"], d["size_bytes"], d["mounts"]) for d in disks] == [
+        ("Samsung SSD 870 EVO 1TB", "ssd", "sata", 10**12, ["/", "/boot/efi"]),
+        ("Samsung SSD 870 EVO 2TB", "ssd", "sata", 2 * 10**12, ["/data"]),
+    ]
+    assert gpu["disk_monitor"] == {"supported": True}
+    assert {u["name"] for u in gpu["disk_top"]} >= {"ollama", "comfyui"}
+    assert {c["name"] for c in gpu["container_io"]} == {"ollama", "comfyui", "teraops-prometheus-1"}
+    backup = sim.metrics_for(sim.BY_NAME["backup-server"], t, {})
+    MetricsSample.model_validate(backup)
+    hdd = [d for d in backup["physical_disks"] if d["type"] == "hdd"]
+    assert len(hdd) == 1 and hdd[0]["mounts"] == ["/backup"] and hdd[0]["size_bytes"] == 8 * 10**12
+    for d in disks + backup["physical_disks"]:
+        assert d["serial"].startswith("SIM") and d["wwn"].startswith("5000c0de")
+        assert d["smart"]["state"] == "ok" and d["smart"]["passed"] is True
+    windows = sim.metrics_for(sim.BY_NAME["trading-pc"], t, {})
+    assert windows["physical_disks"] == [] and windows["disk_monitor"] == {"supported": False, "note": "linux_only"}
+
+
+def test_disk_id_matches_the_agent_derivation():
+    # agent/internal/disks StableID("5000c0de0000a001", ...) gives the same value (see disks_test.go).
+    assert sim.GPU_SERVER_DISKS[0].disk_id() == "dsk_df211157c0d83138"
+
+
+def test_backup_hdd_crc_count_rises_slowly(monkeypatch):
+    monkeypatch.setattr(sim, "STARTED", 1_800_000_000.0)
+    hdd = sim.BACKUP_DISKS[1]
+    start = sim.STARTED
+
+    def crc(offset):
+        return sim.disk_sample(sim.BY_NAME["backup-server"], hdd, start + offset)["smart"]
+
+    assert crc(90)["udma_crc_errors"] == 3
+    after = crc(135)
+    assert after["udma_crc_errors"] == 4
+    # The SMART read that saw the change is dated when it happened, not at the 10-minute boundary before it.
+    assert after["checked_at"] == time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(start + 120))
+    assert crc(1919)["udma_crc_errors"] == 4
+    assert crc(1921)["udma_crc_errors"] == 5
+    # Other disks keep their count.
+    assert sim.disk_sample(sim.BY_NAME["backup-server"], sim.BACKUP_DISKS[0], start + 4000)["smart"]["udma_crc_errors"] == 0

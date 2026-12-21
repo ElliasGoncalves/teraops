@@ -91,7 +91,8 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | POST | `/v1/devices/{id}/refresh-report` | | Ask the agent for a fresh inventory/update report |
 | GET | `/v1/devices/{id}/commands` | | Recent commands for the device |
 | GET | `/v1/commands/{id}` | | One command and its result |
-| GET | `/v1/devices/{id}/history?metric=&range=` | | History from Prometheus |
+| GET | `/v1/devices/{id}/history?metric=&range=&disk=` | | History from Prometheus (`disk` limits per-disk metrics to one disk ID) |
+| GET | `/v1/devices/{id}/disks` | | Physical disk cards, live top disk users, monitor status |
 
 Actions and parameters:
 
@@ -110,6 +111,20 @@ Windows Update category), `held`, `first_seen`.
 
 Power limits set by `set_power_limit` and `reduce_all_gpus` last until the next reboot (decision D-40).
 
+Physical disks (device detail `disks`, and `GET /v1/devices/{id}/disks`): each disk has `id` (opaque, D-55),
+`present` (in the latest sample), `name` (`sda`, display only), `model`, `serial`, `size_bytes`, `type` (`hdd`,
+`ssd`, `nvme`), `transport`, `kind_label` ("HDD", "SATA SSD", "NVMe"...), `mounts`, `temperature_c`,
+`temperature_source` (`hwmon`, `smart`, `none`), `temperature_at` (set when the value is a last reading), `io`
+(`read_bytes_per_s`, `write_bytes_per_s`, `read_iops`, `write_iops`, `busy_percent`, `latency_ms`), `smart`
+(`state`: `ok`, `standby`, `unavailable` or `pending`; `hint`; `checked_at`; `collected_at`; `passed`;
+`power_on_hours`; the ATA counters `reallocated_sectors`, `pending_sectors`, `offline_uncorrectable`,
+`udma_crc_errors`; the NVMe fields `critical_warning`, `media_errors`, `percentage_used`, `unsafe_shutdowns`),
+`health` (`ok`, `warning`, `failed`, `unknown`) and `health_reasons`. The `/disks` endpoint adds `top` (up to 10
+of `{kind: container|process, name, pid, processes, read_bytes_per_s, write_bytes_per_s}`), `monitor`
+(`supported`, `note` such as `linux_only`, `smart_hint`, `top_users_hint`), `received_at` and `online`. Device
+cards' `summary` adds `disk_count`, `disk_max_temperature_c` and `disks_unhealthy`. Disks the agent stops
+reporting stay listed with `present: false` and their last SMART values.
+
 Command statuses: `pending` (stored), `sent` (delivered to the agent), then one final state: `dry_run` (the
 agent logged "would run: ..."), `succeeded`, `failed`, `rejected` (the agent refused it) or `no_result` (no answer
 before the command expired). The web app polls `GET /v1/commands/{id}` for up to 15 s after an action and shows
@@ -126,7 +141,9 @@ Simulator only (mounted with `SIMULATOR_ENABLED=true`, Bearer `SIMULATOR_TOKEN`)
 none yet, so it never replaces the admin's edits.
 
 History metrics: `cpu`, `cpu_temperature`, `memory`, `disk`, `network_rx`, `network_tx`, `gpu_temperature`,
-`gpu_power`, `gpu_utilization`, `gpu_vram`, `power`, `hashrate`. Ranges: `1h`, `24h`, `7d`, `30d`. Each
+`gpu_power`, `gpu_utilization`, `gpu_vram`, `power`, `hashrate`, and per physical disk `disk_temperature`,
+`disk_throughput` and `disk_iops` (series labelled `direction` = `read` or `write`), `disk_busy`, plus
+`container_disk_io` (per Docker container). `disk` must look like `dsk_` + 16 hex digits. Ranges: `1h`, `24h`, `7d`, `30d`. Each
 metric maps to a fixed PromQL template; the browser never sends PromQL.
 
 ### Alerts and push
@@ -182,7 +199,8 @@ status is in `GET /v1/settings` under `hiveos` (`mode`: `live`, `mock` or `disab
 3. **Agent to server** (JSON text frames):
    - `{"type": "hello", "agent_version", "os", "hostname", "capabilities": {"actions": [...], "services":
      [{"name", "kind"}], "dry_run": true}}` on every connect. The server only offers actions listed here.
-   - `{"type": "metrics", "data": {cpu, memory, disks, network, gpus, services, uptime_seconds}}` every 15 s.
+   - `{"type": "metrics", "data": {cpu, memory, disks, network, gpus, services, uptime_seconds,
+     physical_disks, disk_top, container_io, disk_monitor}}` every 15 s (the last four from agent 0.2.0).
    - `{"type": "report", "data": {"inventory": {...}, "updates": {"source", "items": [{name, category,
      description, version, held}], "error", "reboot_required"}}}` every 6 h and on request.
    - `{"type": "result", "command_id", "status": "succeeded"|"failed"|"rejected", "dry_run", "message",

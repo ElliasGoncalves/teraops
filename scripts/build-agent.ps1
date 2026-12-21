@@ -2,7 +2,7 @@
 .SYNOPSIS
   Cross-compiles the agent for linux/amd64 and windows/amd64 into dist/ (inside the golang image).
 #>
-param([string]$Version = "0.1.0")
+param([string]$Version = "0.2.0")
 $ErrorActionPreference = "Stop"
 $root = (Split-Path -Parent $PSScriptRoot) -replace '\\', '/'
 $image = "golang:1.26.12-bookworm"

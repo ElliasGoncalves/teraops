@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..db import now
 from ..envelope import iso, new_id
-from ..models import Alert, Device, PushSubscription
+from ..models import Alert, Device, DeviceDisk, PushSubscription
 from .push import PushSender
 
 log = logging.getLogger("teraops.alerts")
@@ -29,10 +29,18 @@ TITLES = {
     "SecurityUpdatesPending": "Security updates pending",
     "RigOffline": "Rig offline",
     "RigHashrateDrop": "Rig hashrate dropped",
+    "DiskTemperatureHigh": "Disk temperature high",
+    "DiskTemperatureCritical": "Disk temperature critical",
+    "DiskReallocatedSectorsIncreased": "Disk reallocated sectors increased",
+    "DiskPendingSectors": "Disk has pending sectors",
+    "DiskOfflineUncorrectableIncreased": "Disk offline uncorrectable sectors increased",
+    "DiskCrcErrorsIncreasing": "Disk CRC errors increasing",
+    "DiskSmartFailed": "Disk SMART health failed",
+    "DiskSmartStale": "Disk SMART data stale",
 }
 # Labels kept on a stored alert. Anything else Alertmanager sends is dropped.
 KEPT_LABELS = {"alertname", "severity", "device_id", "device_type", "gpu_index", "gpu_uuid", "gpu_name", "mount",
-               "service", "category"}
+               "service", "category", "disk_id", "disk_type", "disk"}
 
 
 def title_of(alertname: str) -> str:
@@ -95,8 +103,15 @@ async def ingest(db: AsyncSession, payload: dict[str, Any]) -> tuple[list[Alert]
                 )
                 db.add(current)
                 fired.append(current)
-            current.summary = _clip(annotations.get("summary") or title_of(alertname), 255)
-            current.labels = {k: _clip(v, 128) for k, v in labels.items() if k in KEPT_LABELS}
+            summary = annotations.get("summary") or title_of(alertname)
+            kept = {k: _clip(v, 128) for k, v in labels.items() if k in KEPT_LABELS}
+            disk = await disk_label(db, kept.get("device_id"), kept.get("disk_id"))
+            if disk:
+                # Labels carry only the opaque disk id: name the disk for people (and push notifications).
+                kept["disk"] = _clip(disk, 128)
+                summary = f"{disk}: {summary}"
+            current.summary = _clip(summary, 255)
+            current.labels = kept
             current.severity = severity
         elif current is not None:
             current.status = "resolved"
@@ -104,6 +119,17 @@ async def ingest(db: AsyncSession, payload: dict[str, Any]) -> tuple[list[Alert]
             resolved.append(current)
     await db.commit()
     return fired, resolved
+
+
+async def disk_label(db: AsyncSession, device_id: str | None, disk_id: str | None) -> str | None:
+    """"Samsung SSD 870 EVO 1TB (/, /boot/efi)" for an alert about one disk."""
+    if not device_id or not disk_id:
+        return None
+    row = await db.get(DeviceDisk, (device_id, disk_id))
+    if row is None:
+        return None
+    where = f" ({', '.join(row.mounts)})" if row.mounts else f" ({row.name})" if row.name else ""
+    return f"{row.model or 'Disk'}{where}"
 
 
 async def device_names(db: AsyncSession, device_ids: set[str]) -> dict[str, str]:

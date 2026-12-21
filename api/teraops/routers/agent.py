@@ -19,6 +19,7 @@ from ..models import Command, Device, PairingCode
 from ..schemas import HelloMessage, MetricsSample, ReportData, ResultMessage
 from ..security import ratelimit
 from ..security.crypto import new_token, token_hash
+from ..services import disks as disk_svc
 from ..services import energy, ingest
 from .devices import normalize_pairing_code
 
@@ -152,9 +153,12 @@ async def handle_message(app, device_id: str, msg: dict) -> None:
             sample = MetricsSample.model_validate(msg.get("data") or {})
             _, power = ingest.apply_metrics(device, sample, received)
             await app.state.energy.accumulate(db, device, power, received)
+            disk_rows = await disk_svc.sync_rows(db, device, sample, received)
             await db.commit()
             ts_ms = int(received.timestamp() * 1000)
-            await app.state.writer.write(ingest.sample_to_series(device.id, sample, power, ts_ms))
+            series = ingest.sample_to_series(device.id, sample, power, ts_ms)
+            series += disk_svc.series(device.id, sample, disk_rows, received, ts_ms)
+            await app.state.writer.write(series)
         elif kind == "report":
             report = ReportData.model_validate(msg.get("data") or {})
             if report.inventory:

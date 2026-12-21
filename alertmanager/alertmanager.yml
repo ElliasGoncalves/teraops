@@ -23,6 +23,10 @@ inhibit_rules:
   - source_matchers: [alertname = GpuTemperatureCritical]
     target_matchers: [alertname = GpuTemperatureHigh]
     equal: [device_id, gpu_uuid]
+  # The same for a disk's critical temperature.
+  - source_matchers: [alertname = DiskTemperatureCritical]
+    target_matchers: [alertname = DiskTemperatureHigh]
+    equal: [device_id, disk_id]
   # An offline device silences its other alerts.
   - source_matchers: [alertname =~ "DeviceOffline|RigOffline"]
     target_matchers: [alertname !~ "DeviceOffline|RigOffline"]

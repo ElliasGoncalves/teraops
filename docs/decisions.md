@@ -309,3 +309,23 @@ check counts as a successful check for the "SMART data stale" alert.
 On Windows the agent reports `disk_monitor.supported: false` and the UI says "Linux only". Reason: per-disk
 I/O on Windows needs performance counters or WMI whose disk names ("0 C:") are not stable IDs, and SMART
 needs extra tooling; the existing per-volume usage keeps working. Revisit if a Windows host needs it.
+
+## D-58 Disk counter alerts compare with the window minimum, not increase()
+"Reallocated / offline uncorrectable increased" fire when the value is above its `min_over_time` over 24 h,
+"CRC errors increasing" above its minimum over 1 h; pending sectors fire on any value above 0. Temperature
+thresholds are per disk type (HDD 50/55, SATA SSD 65/70, NVMe 70/75 °C) and editable in Settings like the GPU
+ones (D-05). Reason: SMART counters are absolute gauges read every 10 minutes, not Prometheus counters;
+`increase()` extrapolates between sparse points and reads a replaced disk's lower value as a counter reset,
+while a window minimum fires on the first real increase and resolves by itself once the window has passed.
+
+## D-59 Per-container disk I/O goes to Prometheus, per-process I/O does not
+The agent sends the 10 busiest containers or processes for the live table, and per-container read/write rates
+(at most 64 containers) as series labelled `container`. Per-process values are shown live only. Reason: PIDs
+and command lines change all the time and would create unbounded series; container names are few and stable,
+and are what the owner wants to see in history.
+
+## D-60 Disks are stored per device and disk ID, and kept when they disappear
+`device_disks` keeps identity (model, serial, size, type, mounts) and the last SMART values per device and
+disk ID. A disk missing from the latest sample stays listed with `present: false` and its last values, and is
+deleted only with its device. Reason: a disk that vanished is exactly the one whose last SMART data matters,
+and serials stay in the database instead of metric labels (D-55).

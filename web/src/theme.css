@@ -165,6 +165,17 @@ main { padding: 16px; max-width: 1280px; margin: 0 auto; }
 .device-card .stat .v { font-weight: 600; font-variant-numeric: tabular-nums; }
 .device-card.offline { opacity: 0.72; }
 .device-card .chips { margin-top: auto; padding-top: 10px; }
+.grid.disks { grid-template-columns: repeat(auto-fill, minmax(min(100%, 380px), 1fr)); }
+.disk-card { display: flex; flex-direction: column; gap: 8px; }
+.disk-card .name { font-weight: 650; }
+.disk-card .meta { color: var(--text-muted); font-size: 0.82rem; }
+.disk-card .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.disk-card .stats.counters { grid-template-columns: repeat(4, 1fr); border-top: 1px solid var(--border); padding-top: 8px; }
+.disk-card .stat .k { color: var(--text-muted); font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; }
+.disk-card .stat .v { font-weight: 600; font-variant-numeric: tabular-nums; }
+.disk-card .stat .sub { color: var(--text-muted); font-size: 0.75rem; }
+.disk-card .disk-reasons { margin: 0; padding-left: 18px; color: var(--warning); }
+.disk-card .disk-smart-line { margin: auto 0 0; }
 
 /* --- Badges and status --- */
 .badge {

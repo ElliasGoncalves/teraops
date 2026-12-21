@@ -1,0 +1,87 @@
+# TeraOps physical disk rules.
+# Series carry device_id and disk_id (an opaque hash; the API names the disk in the stored alert).
+# Counters such as reallocated sectors arrive as gauges re-sent every 15 s from the latest SMART read, so the
+# rules compare against min_over_time instead of using increase(): any rise above the window's minimum fires
+# at once and keeps firing for the length of the window.
+# Temperature thresholds come from teraops_alert_threshold (Settings), with vector(...) defaults.
+groups:
+  - name: teraops-disks
+    rules:
+      - alert: DiskTemperatureHigh
+        expr: >-
+          (
+            teraops_disk_temperature_celsius{disk_type="hdd"}
+            > on() group_left() (max(teraops_alert_threshold{name="disk_hdd_temp_warning"}) or vector(50))
+          ) or (
+            teraops_disk_temperature_celsius{disk_type="ssd"}
+            > on() group_left() (max(teraops_alert_threshold{name="disk_ssd_temp_warning"}) or vector(65))
+          ) or (
+            teraops_disk_temperature_celsius{disk_type="nvme"}
+            > on() group_left() (max(teraops_alert_threshold{name="disk_nvme_temp_warning"}) or vector(70))
+          )
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Disk at {{ $value | printf \"%.0f\" }} °C for 5 minutes"
+
+      - alert: DiskTemperatureCritical
+        expr: >-
+          (
+            teraops_disk_temperature_celsius{disk_type="hdd"}
+            > on() group_left() (max(teraops_alert_threshold{name="disk_hdd_temp_critical"}) or vector(55))
+          ) or (
+            teraops_disk_temperature_celsius{disk_type="ssd"}
+            > on() group_left() (max(teraops_alert_threshold{name="disk_ssd_temp_critical"}) or vector(70))
+          ) or (
+            teraops_disk_temperature_celsius{disk_type="nvme"}
+            > on() group_left() (max(teraops_alert_threshold{name="disk_nvme_temp_critical"}) or vector(75))
+          )
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Disk at {{ $value | printf \"%.0f\" }} °C for 5 minutes"
+
+      - alert: DiskReallocatedSectorsIncreased
+        expr: teraops_disk_reallocated_sectors > min_over_time(teraops_disk_reallocated_sectors[24h])
+        labels:
+          severity: critical
+        annotations:
+          summary: "Reallocated sectors rose to {{ $value | printf \"%.0f\" }}: back up the disk and plan a replacement"
+
+      - alert: DiskPendingSectors
+        expr: teraops_disk_pending_sectors > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "{{ $value | printf \"%.0f\" }} pending sectors: back up the disk and plan a replacement"
+
+      - alert: DiskOfflineUncorrectableIncreased
+        expr: teraops_disk_offline_uncorrectable > min_over_time(teraops_disk_offline_uncorrectable[24h])
+        labels:
+          severity: critical
+        annotations:
+          summary: "Offline uncorrectable sectors rose to {{ $value | printf \"%.0f\" }}: back up the disk and plan a replacement"
+
+      - alert: DiskCrcErrorsIncreasing
+        expr: teraops_disk_udma_crc_errors > min_over_time(teraops_disk_udma_crc_errors[1h])
+        labels:
+          severity: warning
+        annotations:
+          summary: "UDMA CRC errors rose to {{ $value | printf \"%.0f\" }} within the last hour: check the cable, connector and power path"
+
+      - alert: DiskSmartFailed
+        expr: teraops_disk_smart_passed == 0 or teraops_disk_nvme_critical_warning > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: "SMART health check failed: back up now and replace the disk"
+
+      - alert: DiskSmartStale
+        expr: teraops_disk_smart_age_seconds > 3600 and on(device_id) teraops_device_up == 1
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "No SMART reading for more than an hour"

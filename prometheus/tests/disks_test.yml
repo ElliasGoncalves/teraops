@@ -1,0 +1,161 @@
+# promtool unit tests for prometheus/rules/disks.yml:
+#   docker run --rm -v ./prometheus:/p:ro --entrypoint promtool prom/prometheus:v3.1.0 test rules /p/tests/disks_test.yml
+rule_files:
+  - ../rules/disks.yml
+
+evaluation_interval: 1m
+
+tests:
+  # Temperature: per-type defaults (HDD 50/55, SATA SSD 65/70, NVMe 70/75), for 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'teraops_disk_temperature_celsius{device_id="dev_a",disk_id="dsk_000000000000000a",disk_type="hdd"}'
+        values: '52x10'
+      - series: 'teraops_disk_temperature_celsius{device_id="dev_a",disk_id="dsk_000000000000000b",disk_type="ssd"}'
+        values: '64x10'
+      - series: 'teraops_disk_temperature_celsius{device_id="dev_a",disk_id="dsk_000000000000000c",disk_type="nvme"}'
+        values: '76x10'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: DiskTemperatureHigh
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: DiskTemperatureHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, device_id: dev_a, disk_id: dsk_000000000000000a, disk_type: hdd}
+            exp_annotations: {summary: "Disk at 52 °C for 5 minutes"}
+          - exp_labels: {severity: warning, device_id: dev_a, disk_id: dsk_000000000000000c, disk_type: nvme}
+            exp_annotations: {summary: "Disk at 76 °C for 5 minutes"}
+      - eval_time: 6m
+        alertname: DiskTemperatureCritical
+        exp_alerts:
+          - exp_labels: {severity: critical, device_id: dev_a, disk_id: dsk_000000000000000c, disk_type: nvme}
+            exp_annotations: {summary: "Disk at 76 °C for 5 minutes"}
+
+  # Thresholds edited in Settings override the defaults.
+  - interval: 1m
+    input_series:
+      - series: 'teraops_disk_temperature_celsius{device_id="dev_a",disk_id="dsk_000000000000000a",disk_type="hdd"}'
+        values: '52x10'
+      - series: 'teraops_alert_threshold{name="disk_hdd_temp_warning"}'
+        values: '58x10'
+      - series: 'teraops_alert_threshold{name="disk_ssd_temp_warning"}'
+        values: '60x10'
+      - series: 'teraops_disk_temperature_celsius{device_id="dev_a",disk_id="dsk_000000000000000b",disk_type="ssd"}'
+        values: '61x10'
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: DiskTemperatureHigh
+        exp_alerts:
+          - exp_labels: {severity: warning, device_id: dev_a, disk_id: dsk_000000000000000b, disk_type: ssd}
+            exp_annotations: {summary: "Disk at 61 °C for 5 minutes"}
+
+  # Reallocated and offline uncorrectable: the first increase fires at once, and keeps firing for a day.
+  - interval: 1m
+    input_series:
+      - series: 'teraops_disk_reallocated_sectors{device_id="dev_a",disk_id="dsk_000000000000000a"}'
+        values: '8 8 8 9 9 9'
+      - series: 'teraops_disk_offline_uncorrectable{device_id="dev_a",disk_id="dsk_000000000000000a"}'
+        values: '0 0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DiskReallocatedSectorsIncreased
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: DiskReallocatedSectorsIncreased
+        exp_alerts:
+          - exp_labels: {severity: critical, device_id: dev_a, disk_id: dsk_000000000000000a}
+            exp_annotations: {summary: "Reallocated sectors rose to 9: back up the disk and plan a replacement"}
+      - eval_time: 5m
+        alertname: DiskOfflineUncorrectableIncreased
+        exp_alerts: []
+
+  - interval: 1h
+    input_series:
+      - series: 'teraops_disk_offline_uncorrectable{device_id="dev_a",disk_id="dsk_000000000000000a"}'
+        values: '0 1x30'
+    alert_rule_test:
+      - eval_time: 1h
+        alertname: DiskOfflineUncorrectableIncreased
+        exp_alerts:
+          - exp_labels: {severity: critical, device_id: dev_a, disk_id: dsk_000000000000000a}
+            exp_annotations: {summary: "Offline uncorrectable sectors rose to 1: back up the disk and plan a replacement"}
+      - eval_time: 26h
+        alertname: DiskOfflineUncorrectableIncreased
+        exp_alerts: []
+
+  # Pending sectors: critical while any are pending.
+  - interval: 1m
+    input_series:
+      - series: 'teraops_disk_pending_sectors{device_id="dev_a",disk_id="dsk_000000000000000a"}'
+        values: '0 0 1 1 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DiskPendingSectors
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: DiskPendingSectors
+        exp_alerts:
+          - exp_labels: {severity: critical, device_id: dev_a, disk_id: dsk_000000000000000a}
+            exp_annotations: {summary: "1 pending sectors: back up the disk and plan a replacement"}
+      - eval_time: 4m
+        alertname: DiskPendingSectors
+        exp_alerts: []
+
+  # UDMA CRC errors: a rise within the last hour is a warning; it clears after an hour without one.
+  - interval: 5m
+    input_series:
+      - series: 'teraops_disk_udma_crc_errors{device_id="dev_b",disk_id="dsk_000000000000000d"}'
+        values: '17 17 17 18x20'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: DiskCrcErrorsIncreasing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: DiskCrcErrorsIncreasing
+        exp_alerts:
+          - exp_labels: {severity: warning, device_id: dev_b, disk_id: dsk_000000000000000d}
+            exp_annotations: {summary: "UDMA CRC errors rose to 18 within the last hour: check the cable, connector and power path"}
+      - eval_time: 70m
+        alertname: DiskCrcErrorsIncreasing
+        exp_alerts: []
+
+  # SMART overall FAILED, or an NVMe critical warning.
+  - interval: 1m
+    input_series:
+      - series: 'teraops_disk_smart_passed{device_id="dev_a",disk_id="dsk_000000000000000a"}'
+        values: '1 1 0 0'
+      - series: 'teraops_disk_nvme_critical_warning{device_id="dev_a",disk_id="dsk_000000000000000c"}'
+        values: '0 0 0 4'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: DiskSmartFailed
+        exp_alerts: []
+      - eval_time: 3m
+        alertname: DiskSmartFailed
+        exp_alerts:
+          - exp_labels: {severity: critical, device_id: dev_a, disk_id: dsk_000000000000000a}
+            exp_annotations: {summary: "SMART health check failed: back up now and replace the disk"}
+          - exp_labels: {severity: critical, device_id: dev_a, disk_id: dsk_000000000000000c}
+            exp_annotations: {summary: "SMART health check failed: back up now and replace the disk"}
+
+  # SMART data older than an hour while the device is online: info, after 5 minutes.
+  - interval: 1m
+    input_series:
+      - series: 'teraops_disk_smart_age_seconds{device_id="dev_a",disk_id="dsk_000000000000000a"}'
+        values: '3500 3560 3620 3680 3740 3800 3860 3920 3980 4040 4100'
+      - series: 'teraops_device_up{device_id="dev_a",device_type="server"}'
+        values: '1x10'
+      - series: 'teraops_disk_smart_age_seconds{device_id="dev_c",disk_id="dsk_000000000000000e"}'
+        values: '9000x10'
+      - series: 'teraops_device_up{device_id="dev_c",device_type="server"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: DiskSmartStale
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: DiskSmartStale
+        exp_alerts:
+          - exp_labels: {severity: info, device_id: dev_a, disk_id: dsk_000000000000000a}
+            exp_annotations: {summary: "No SMART reading for more than an hour"}

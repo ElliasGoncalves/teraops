@@ -11,6 +11,7 @@ import httpx
 from ..envelope import ApiError
 
 DEVICE_ID = re.compile(r"^dev_[0-9a-f]{20}$")
+DISK_ID = re.compile(r"^dsk_[0-9a-f]{16}$")
 
 RANGES = {
     # range: (seconds, step seconds)
@@ -20,7 +21,8 @@ RANGES = {
     "30d": (30 * 86400, 7200),
 }
 
-# metric key -> (PromQL template, unit). {d} is the validated device id.
+# metric key -> (PromQL template, unit). {d} is the validated device id; {k} is "" or a validated
+# `,disk_id="dsk_..."` filter for the per-disk templates.
 TEMPLATES: dict[str, tuple[str, str]] = {
     "cpu": ('teraops_cpu_usage_percent{{device_id="{d}"}}', "percent"),
     "cpu_temperature": ('teraops_cpu_temperature_celsius{{device_id="{d}"}}', "celsius"),
@@ -36,10 +38,27 @@ TEMPLATES: dict[str, tuple[str, str]] = {
         "percent",
     ),
     "power": ('teraops_device_power_watts{{device_id="{d}"}}', "watts"),
+    "disk_temperature": ('teraops_disk_temperature_celsius{{device_id="{d}"{k}}}', "celsius"),
+    "disk_throughput": (
+        'label_replace(teraops_disk_read_bytes_per_second{{device_id="{d}"{k}}}, "direction", "read", "", "")'
+        ' or label_replace(teraops_disk_write_bytes_per_second{{device_id="{d}"{k}}}, "direction", "write", "", "")',
+        "bytes_per_second",
+    ),
+    "disk_iops": (
+        'label_replace(teraops_disk_read_iops{{device_id="{d}"{k}}}, "direction", "read", "", "")'
+        ' or label_replace(teraops_disk_write_iops{{device_id="{d}"{k}}}, "direction", "write", "", "")',
+        "iops",
+    ),
+    "disk_busy": ('teraops_disk_busy_percent{{device_id="{d}"{k}}}', "percent"),
+    "container_disk_io": (
+        'label_replace(teraops_container_disk_read_bytes_per_second{{device_id="{d}"}}, "direction", "read", "", "")'
+        ' or label_replace(teraops_container_disk_write_bytes_per_second{{device_id="{d}"}}, "direction", "write", "", "")',
+        "bytes_per_second",
+    ),
     "hashrate": ('teraops_rig_hashrate_hs{{device_id="{d}"}}', "hashes_per_second"),
 }
 
-KEEP_LABELS = ("gpu_uuid", "gpu_index", "gpu_name", "mount", "service", "algo")
+KEEP_LABELS = ("gpu_uuid", "gpu_index", "gpu_name", "mount", "service", "algo", "disk_id", "direction", "container")
 
 
 class PromClient:
@@ -63,21 +82,26 @@ class PromClient:
         return body["data"]["result"]
 
 
-async def device_history(prom: PromClient, device_id: str, metric: str, range_key: str) -> dict[str, Any]:
+async def device_history(
+    prom: PromClient, device_id: str, metric: str, range_key: str, disk: str | None = None
+) -> dict[str, Any]:
     if not DEVICE_ID.match(device_id):
         raise ApiError("RESOURCE_NOT_FOUND")
     if metric not in TEMPLATES:
         raise ApiError("VALIDATION_ERROR", details=[{"field": "metric", "issue": "unknown_metric"}])
     if range_key not in RANGES:
         raise ApiError("VALIDATION_ERROR", details=[{"field": "range", "issue": "unknown_range"}])
+    if disk is not None and not DISK_ID.match(disk):
+        raise ApiError("VALIDATION_ERROR", details=[{"field": "disk", "issue": "invalid_disk_id"}])
     template, unit = TEMPLATES[metric]
     seconds, step = RANGES[range_key]
     end = time.time()
-    result = await prom.query_range(template.format(d=device_id), end - seconds, end, step)
+    k = f',disk_id="{disk}"' if disk else ""
+    result = await prom.query_range(template.format(d=device_id, k=k), end - seconds, end, step)
     series = []
     for item in result:
         labels = {k: v for k, v in item.get("metric", {}).items() if k in KEEP_LABELS}
         points = [[int(float(ts)), round(float(val), 3)] for ts, val in item.get("values", [])]
         series.append({"labels": labels, "points": points})
-    series.sort(key=lambda s: (s["labels"].get("gpu_index", ""), s["labels"].get("mount", "")))
+    series.sort(key=lambda s: tuple(s["labels"].get(k, "") for k in ("gpu_index", "mount", "disk_id", "container", "direction")))
     return {"metric": metric, "range": range_key, "step": step, "unit": unit, "series": series}

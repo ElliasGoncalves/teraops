@@ -206,3 +206,33 @@ class EnergyDaily(Base):
     kwh: Mapped[float] = mapped_column(Float, default=0.0)
     seconds: Mapped[float] = mapped_column(Float, default=0.0)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, onupdate=now)
+
+
+# --- Physical disks (round 3) ---
+
+
+class DeviceDisk(Base):
+    """One physical disk of a device, keyed by the agent's stable disk id (never the kernel name).
+
+    Holds the identity for display (the serial stays here, never in metric labels), the mounts on it and the
+    latest SMART snapshot. Rows stay after a disk disappears, so a missing disk is visible.
+    """
+
+    __tablename__ = "device_disks"
+
+    device_id: Mapped[str] = mapped_column(ForeignKey("devices.id", ondelete="CASCADE"), primary_key=True)
+    disk_id: Mapped[str] = mapped_column(String(24), primary_key=True)
+    name: Mapped[str] = mapped_column(String(32), default="")
+    model: Mapped[str] = mapped_column(String(80), default="")
+    serial: Mapped[str] = mapped_column(String(80), default="")
+    wwn: Mapped[str] = mapped_column(String(64), default="")
+    id_source: Mapped[str] = mapped_column(String(10), default="")
+    size_bytes: Mapped[float] = mapped_column(Float, default=0)
+    disk_type: Mapped[str] = mapped_column(String(10), default="")
+    transport: Mapped[str] = mapped_column(String(10), default="")
+    mounts: Mapped[list[str]] = mapped_column(JSON, default=list)
+    smart: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict)
+    # Last check that worked (values read, or the disk found asleep): the "SMART data stale" alert uses it.
+    smart_ok_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    first_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
+    last_seen_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)

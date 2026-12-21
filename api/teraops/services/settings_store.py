@@ -37,13 +37,23 @@ class Thresholds(BaseModel):
     cpu_temp_warning: float = Field(default=90, ge=40, le=120)
     disk_used_percent: float = Field(default=85, ge=50, le=99)
     memory_used_percent: float = Field(default=90, ge=50, le=99)
+    # Physical disk temperatures (°C, for 5 min) per disk type.
+    disk_hdd_temp_warning: float = Field(default=50, ge=30, le=80)
+    disk_hdd_temp_critical: float = Field(default=55, ge=30, le=85)
+    disk_ssd_temp_warning: float = Field(default=65, ge=30, le=90)
+    disk_ssd_temp_critical: float = Field(default=70, ge=30, le=95)
+    disk_nvme_temp_warning: float = Field(default=70, ge=30, le=95)
+    disk_nvme_temp_critical: float = Field(default=75, ge=30, le=100)
 
-    @field_validator("gpu_temp_critical")
+    @field_validator("gpu_temp_critical", "disk_hdd_temp_critical", "disk_ssd_temp_critical", "disk_nvme_temp_critical")
     @classmethod
     def _ordered(cls, value: float, info: ValidationInfo) -> float:
-        warning = info.data.get("gpu_temp_warning")
+        warning_field = info.field_name.replace("_critical", "_warning")
+        warning = info.data.get(warning_field)
         if warning is not None and value <= warning:
-            raise ValueError("Must be above the GPU temperature warning")
+            what = {"gpu": "GPU temperature", "disk_hdd": "HDD temperature", "disk_ssd": "SSD temperature",
+                    "disk_nvme": "NVMe temperature"}[warning_field.removesuffix("_temp_warning")]
+            raise ValueError(f"Must be above the {what} warning")
         return value
 
 

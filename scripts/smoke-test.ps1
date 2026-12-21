@@ -11,7 +11,9 @@
     4. a simulated hot GPU fires GpuTemperatureCritical and a disconnected device fires DeviceOffline
     5. a power-limit change with step-up runs as a dry-run on a simulated device and is audited
     6. the real Windows agent runs on this machine in dry-run as a normal user process, pairs with the
-       local API and reports real metrics; it is stopped at the end
+       local API and reports real metrics (and "Linux only" for physical disks); it is stopped at the end
+    7. physical disks: the simulated gpu-server reports two SATA SSDs on / and /data with SMART OK, per-disk
+       history and top disk users; the backup HDD's rising CRC count fires DiskCrcErrorsIncreasing
   Everything is removed afterwards (containers, volumes, generated secrets, agent state) unless -KeepStack.
 
   Safety: the real agent is paired with a config that has dry_run: true and every action disabled, and it is
@@ -241,6 +243,28 @@ try {
     $rig = Get-Device "rig-1"
     Add-Result "Mock HiveOS rig present" ([bool]$rig -and $rig.summary.hashrate_hs -gt 0) ""
 
+    # 7. Physical disks on the simulated gpu-server.
+    $dd = Wait-Until {
+        $r = (Invoke-Api GET "/v1/devices/$($gpuServer.id)/disks").Json.data
+        if (@($r.disks | Where-Object { $_.present -and $_.smart.state -eq "ok" }).Count -eq 2) { $r }
+    } 90 3
+    $ssds = if ($dd) { @($dd.disks | Where-Object { $_.kind_label -eq "SATA SSD" -and $_.health -eq "ok" }) } else { @() }
+    $mounts = @($ssds | ForEach-Object { $_.mounts }) -join ","
+    $diskOk = $ssds.Count -eq 2 -and ($mounts -split ",") -contains "/" -and ($mounts -split ",") -contains "/data"
+    Add-Result "gpu-server reports 2 SATA SSDs with SMART OK" $diskOk "mounts $mounts"
+    $dataDisk = $ssds | Where-Object { $_.mounts -contains "/data" } | Select-Object -First 1
+    $diskHist = if ($dataDisk) { Wait-Until {
+        $t = Invoke-Api GET "/v1/devices/$($gpuServer.id)/history?metric=disk_temperature&range=1h&disk=$($dataDisk.id)"
+        $io = Invoke-Api GET "/v1/devices/$($gpuServer.id)/history?metric=disk_throughput&range=1h&disk=$($dataDisk.id)"
+        $dirs = @($io.Json.data.series | Where-Object { $_.points.Count -gt 0 } | ForEach-Object { $_.labels.direction })
+        if (@($t.Json.data.series).Count -eq 1 -and @($t.Json.data.series[0].points).Count -gt 0 -and $dirs -contains "read" -and $dirs -contains "write") { $t }
+    } 120 5 } else { $null }
+    Add-Result "Per-disk history (temperature, read/write)" ([bool]$diskHist) $(if ($dataDisk) { $dataDisk.id } else { "" })
+    $top = if ($dd) { @($dd.top) } else { @() }
+    Add-Result "Top disk users reported" ($top.Count -gt 0) "$($top.Count) entries, first $($top[0].kind) $($top[0].name)"
+    $card = Get-Device "gpu-server"
+    Add-Result "Device card has disk max temperature" ($card.summary.disk_count -eq 2 -and $card.summary.disk_max_temperature_c -gt 0 -and $card.summary.disks_unhealthy -eq 0) "max $($card.summary.disk_max_temperature_c) C"
+
     # 4. Alerts: hot GPU and a device going offline.
     Invoke-Compose exec -T simulator python /app/teraops_sim.py hot-gpu gpu-server 2 87 | Out-Null
     Invoke-Compose exec -T simulator python /app/teraops_sim.py offline notebook-2 | Out-Null
@@ -292,6 +316,9 @@ try {
         $metricsOk = $detail -and $detail.metrics.memory.total_bytes -gt 0 -and $detail.capabilities.dry_run -eq $true -and @($detail.capabilities.actions).Count -eq 0
         $summaryText = if ($desk) { "cpu $($desk.summary.cpu_usage_percent)%, ram $($desk.summary.memory_used_percent)%, gpus $($desk.summary.gpu_count), os $($detail.os)" } else { "" }
         Add-Result "Real agent online with real metrics (dry-run, no actions)" ([bool]$metricsOk) $summaryText
+        $deskDisks = if ($desk) { (Invoke-Api GET "/v1/devices/$($desk.id)/disks").Json.data } else { $null }
+        $note = if ($deskDisks -and $deskDisks.monitor) { $deskDisks.monitor.note } else { "" }
+        Add-Result "Real Windows agent reports physical disks as Linux only" ($note -eq "linux_only" -and @($deskDisks.disks).Count -eq 0) "note $note"
         $deskHistory = Wait-Until {
             $h = Invoke-Api GET "/v1/devices/$($desk.id)/history?metric=cpu&range=1h"
             if (@($h.Json.data.series | Where-Object { $_.points.Count -gt 0 }).Count -gt 0) { $h }
@@ -309,6 +336,13 @@ try {
         $a.Json.data | Where-Object { $_.alertname -eq "DeviceOffline" -and $_.device_name -eq "notebook-2" }
     } ([math]::Max(30, $remaining)) 5
     Add-Result "Disconnected device fires DeviceOffline" ([bool]$offline) ""
+
+    # 7b. The simulated backup HDD's CRC count rises two minutes after the simulator starts.
+    $crc = Wait-Until {
+        $a = Invoke-Api GET "/v1/alerts?status=firing"
+        $a.Json.data | Where-Object { $_.alertname -eq "DiskCrcErrorsIncreasing" -and $_.device_name -eq "backup-server" }
+    } 240 5
+    Add-Result "Rising CRC count fires DiskCrcErrorsIncreasing" ([bool]$crc) $(if ($crc) { $crc.summary } else { "" })
 } catch {
     Add-Result "Unexpected error" $false $_.Exception.Message
 } finally {

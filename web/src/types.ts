@@ -30,6 +30,11 @@ export interface DeviceSummary {
   power_w: number | null;
   hashrate_hs: number | null;
   uptime_seconds: number | null;
+  /** Physical disks in the latest sample (0 for agents before 0.2.0 and for Windows). */
+  disk_count?: number;
+  disk_max_temperature_c?: number | null;
+  /** Disks whose SMART health is "warning" or "failed". */
+  disks_unhealthy?: number;
 }
 
 export interface UpdateItem {
@@ -142,4 +147,81 @@ export interface History {
   step: number;
   unit: string;
   series: HistorySeries[];
+}
+
+export interface DiskIO {
+  read_bytes_per_s: number;
+  write_bytes_per_s: number;
+  read_iops: number;
+  write_iops: number;
+  busy_percent: number;
+  latency_ms: number | null;
+}
+
+export interface DiskSmart {
+  state?: "ok" | "standby" | "unavailable" | "pending";
+  reason?: string;
+  hint?: string;
+  checked_at?: string | null;
+  collected_at?: string | null;
+  passed?: boolean | null;
+  power_on_hours?: number | null;
+  reallocated_sectors?: number | null;
+  pending_sectors?: number | null;
+  offline_uncorrectable?: number | null;
+  udma_crc_errors?: number | null;
+  critical_warning?: number | null;
+  media_errors?: number | null;
+  percentage_used?: number | null;
+  unsafe_shutdowns?: number | null;
+  temperature_c?: number | null;
+}
+
+export interface PhysicalDisk {
+  /** Opaque disk ID ("dsk_" + 16 hex digits), stable across reboots and sdX renames. */
+  id: string;
+  present: boolean;
+  name: string;
+  model: string;
+  serial: string;
+  id_source: string;
+  size_bytes: number;
+  type: "hdd" | "ssd" | "nvme" | string;
+  transport: string;
+  /** "HDD", "SATA SSD", "NVMe", "USB SSD"... */
+  kind_label: string;
+  mounts: string[];
+  temperature_c: number | null;
+  temperature_source: string;
+  temperature_at: string | null;
+  io: DiskIO | null;
+  smart: DiskSmart;
+  health: "ok" | "warning" | "failed" | "unknown";
+  health_reasons: string[];
+  first_seen_at: string | null;
+  last_seen_at: string | null;
+}
+
+export interface DiskUser {
+  kind: "container" | "process";
+  name: string;
+  pid?: number | null;
+  processes?: number | null;
+  read_bytes_per_s: number;
+  write_bytes_per_s: number;
+}
+
+export interface DiskMonitorStatus {
+  supported: boolean;
+  note: string;
+  smart_hint: string;
+  top_users_hint: string;
+}
+
+export interface DeviceDisks {
+  disks: PhysicalDisk[];
+  top: DiskUser[];
+  monitor: DiskMonitorStatus | null;
+  received_at: string | null;
+  online: boolean;
 }

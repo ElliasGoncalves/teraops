@@ -87,6 +87,51 @@ Hashrate more than 20 % below the rig's 1-hour average for 10 minutes.
 - Check per-GPU hashrate on the device page: one GPU at 0 usually means a crashed card or riser.
 - Check the miner log in HiveOS. Restart the miner or the rig from HiveOS (TeraOps is read-only for rigs).
 
+### DiskTemperatureHigh (warning) and DiskTemperatureCritical (critical)
+
+A physical disk is above its type's threshold for 5 minutes *(settings; defaults HDD 50/55 °C, SATA SSD 65/70 °C,
+NVMe 70/75 °C)*. The alert names the disk by model and mounts. Critical suppresses the warning for the same disk.
+
+- Check the disk's busy % and the top disk users on the device page: a long copy, a scrub or a database rebuild?
+- Check airflow over the drive cage and the fans. NVMe drives without a heatsink throttle under sustained writes.
+- HDDs above 55 °C for long periods fail sooner; move the load or improve cooling.
+
+### DiskReallocatedSectorsIncreased, DiskPendingSectors, DiskOfflineUncorrectableIncreased (critical)
+
+SMART attribute 5 (reallocated) or 198 (offline uncorrectable) went up in the last 24 hours, or attribute 197
+(pending) is above 0. The disk is finding sectors it cannot read reliably.
+
+- **Back up now.** Check that the last backup of the data on that disk (mounts are in the alert) is complete.
+- Run a long self-test when convenient: `sudo smartctl -t long /dev/sdX`, then `sudo smartctl -a /dev/sdX`
+  (TeraOps never starts tests: it only reads).
+- One increase can be a one-off; a count that keeps growing means the disk is failing. Plan the replacement.
+- Pending sectors can go back to 0 once rewritten; reallocated ones never do.
+
+### DiskCrcErrorsIncreasing (warning)
+
+SMART attribute 199 (UDMA CRC errors) rose in the last hour. These are transfer errors between the disk and the
+controller, not damage on the disk itself.
+
+- Reseat or replace the SATA cable, try another port, check the power connector and splitters.
+- The count never goes down; what matters is that it stops rising after the fix (the alert resolves after an
+  hour without increases).
+
+### DiskSmartFailed (critical)
+
+The disk's own SMART overall assessment is FAILED, or an NVMe drive reports a non-zero `critical_warning`
+(spare below threshold, temperature, reliability degraded, read-only mode or volatile backup failed).
+
+- Back up immediately and replace the disk. Do not run long tests on a failing disk before the backup is done.
+
+### DiskSmartStale (info)
+
+The device is online but its SMART data has not been refreshed for over an hour (a standby check counts as a
+refresh, so sleeping disks do not trigger it).
+
+- Look at the disk card: it shows the reason ("install smartmontools", "needs root or CAP_SYS_RAWIO", "not
+  available via USB bridge").
+- Check the agent log: `journalctl -u teraops-agent -n 50`.
+
 ## Situations
 
 ### Alerts are not arriving on the phone
