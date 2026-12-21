@@ -4,6 +4,7 @@ package collect
 import (
 	"context"
 	"log/slog"
+	"os"
 	"runtime"
 	"sort"
 	"strings"
@@ -17,6 +18,7 @@ import (
 	"github.com/shirou/gopsutil/v4/sensors"
 
 	"teraops/agent/internal/config"
+	"teraops/agent/internal/disks"
 	"teraops/agent/internal/execx"
 	"teraops/agent/internal/nvidia"
 )
@@ -30,6 +32,12 @@ type Sample struct {
 	GPUs          []nvidia.GPU    `json:"gpus"`
 	Services      []ServiceStatus `json:"services"`
 	UptimeSeconds uint64          `json:"uptime_seconds"`
+
+	// Physical disks (Linux): inventory, temperature, SMART and live I/O, plus who is doing the I/O.
+	PhysicalDisks []disks.Disk        `json:"physical_disks"`
+	DiskTop       []disks.User        `json:"disk_top"`
+	ContainerIO   []disks.ContainerIO `json:"container_io"`
+	DiskMonitor   disks.Status        `json:"disk_monitor"`
 }
 
 // CPU metrics.
@@ -73,6 +81,7 @@ type Collector struct {
 	Cfg    *config.Config
 	Runner execx.Runner
 	GPU    *nvidia.Client
+	Disks  *disks.Monitor
 	Log    *slog.Logger
 	GOOS   string
 
@@ -88,6 +97,13 @@ func New(cfg *config.Config, runner execx.Runner, log *slog.Logger) *Collector {
 		GPU: &nvidia.Client{Runner: runner, Binary: cfg.NvidiaSMI}}
 	if c.GOOS == "linux" {
 		c.rapl = newRAPL("/sys/class/powercap")
+	}
+	c.Disks = disks.New(disks.Options{
+		GOOS: c.GOOS, Runner: runner, Smartctl: cfg.Disks.Smartctl, SMARTInterval: cfg.Disks.SMARTInterval.Duration,
+		TopUsers: cfg.Disks.TopUsersEnabled(), IsRoot: os.Geteuid() == 0, Log: log,
+	})
+	if !cfg.Disks.Enabled() {
+		c.Disks = nil
 	}
 	// Prime CPU usage so the first sample has a meaningful value.
 	_, _ = cpu.Percent(0, false)
@@ -127,6 +143,13 @@ func (c *Collector) Collect(ctx context.Context) Sample {
 		}
 	}
 	s.Services = c.services(ctx)
+	s.PhysicalDisks, s.DiskTop, s.ContainerIO = []disks.Disk{}, []disks.User{}, []disks.ContainerIO{}
+	if c.Disks != nil {
+		snap := c.Disks.Collect(ctx)
+		s.PhysicalDisks, s.DiskTop, s.ContainerIO, s.DiskMonitor = snap.Disks, snap.Top, snap.Containers, snap.Status
+	} else {
+		s.DiskMonitor = disks.Status{Supported: false, Note: "disabled"}
+	}
 	return s
 }
 

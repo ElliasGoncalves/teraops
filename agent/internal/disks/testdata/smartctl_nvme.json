@@ -1,0 +1,31 @@
+{
+  "json_format_version": [1, 0],
+  "smartctl": {
+    "version": [7, 4],
+    "argv": ["smartctl", "--json", "-a", "-n", "standby", "/dev/nvme0n1"],
+    "exit_status": 0
+  },
+  "device": {"name": "/dev/nvme0n1", "info_name": "/dev/nvme0n1", "type": "nvme", "protocol": "NVMe"},
+  "model_name": "Samsung SSD 980 PRO 1TB",
+  "serial_number": "TESTSERIAL0003",
+  "nvme_ieee_oui_identifier": 9528,
+  "smart_support": {"available": true, "enabled": true},
+  "smart_status": {"passed": true, "nvme": {"value": 0}},
+  "nvme_smart_health_information_log": {
+    "critical_warning": 0,
+    "temperature": 41,
+    "available_spare": 100,
+    "available_spare_threshold": 10,
+    "percentage_used": 3,
+    "data_units_read": 12345678,
+    "data_units_written": 23456789,
+    "power_cycles": 330,
+    "power_on_hours": 6120,
+    "unsafe_shutdowns": 27,
+    "media_errors": 0,
+    "num_err_log_entries": 0
+  },
+  "temperature": {"current": 41},
+  "power_cycle_count": 330,
+  "power_on_time": {"hours": 6120}
+}

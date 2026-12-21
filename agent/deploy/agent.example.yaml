@@ -54,3 +54,13 @@ updates:
 
 # nvidia-smi path if it is not on PATH.
 nvidia_smi: nvidia-smi
+
+# Physical disk monitor (Linux only). Read-only: sysfs, /proc, the udev database and smartctl.
+# Needs smartmontools 7.x for SMART and root for SMART and per-process I/O (see docs/agent.md).
+disks:
+  enabled: true
+  smartctl: smartctl
+  # SMART is read with -n standby, so a sleeping disk is skipped, never spun up.
+  smart_interval: 10m
+  # Which containers and processes do the I/O, from /proc/<pid>/io (top 10, live only).
+  top_users: true

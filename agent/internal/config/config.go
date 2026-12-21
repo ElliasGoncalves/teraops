@@ -73,6 +73,24 @@ type Updates struct {
 	NeverUpgrade []string `yaml:"never_upgrade"`
 }
 
+// Disks controls the physical disk monitor (Linux). It only reads: sysfs, /proc, udev data and smartctl.
+type Disks struct {
+	// Enable is on by default; set false to switch the disk monitor off.
+	Enable *bool `yaml:"enabled"`
+	// Smartctl is the smartctl binary (smartmontools 7.x for JSON output).
+	Smartctl string `yaml:"smartctl"`
+	// SMARTInterval between SMART reads. Each read uses -n standby, so sleeping disks stay asleep.
+	SMARTInterval Duration `yaml:"smart_interval"`
+	// TopUsers reads /proc/<pid>/io to show which containers and processes do the I/O (default on).
+	TopUsers *bool `yaml:"top_users"`
+}
+
+// Enabled reports whether the disk monitor runs.
+func (d Disks) Enabled() bool { return d.Enable == nil || *d.Enable }
+
+// TopUsersEnabled reports whether per-process I/O is read.
+func (d Disks) TopUsersEnabled() bool { return d.TopUsers == nil || *d.TopUsers }
+
 // Config is the content of agent.yaml.
 type Config struct {
 	Server          string          `yaml:"server"`
@@ -85,6 +103,7 @@ type Config struct {
 	PreStop         []Step          `yaml:"pre_stop"`
 	Updates         Updates         `yaml:"updates"`
 	NvidiaSMI       string          `yaml:"nvidia_smi"`
+	Disks           Disks           `yaml:"disks"`
 
 	path string
 }
@@ -104,6 +123,7 @@ func Default() *Config {
 		Actions:         map[string]bool{},
 		Updates:         Updates{NeverUpgrade: append([]string(nil), DefaultNeverUpgrade...)},
 		NvidiaSMI:       "nvidia-smi",
+		Disks:           Disks{Smartctl: "smartctl", SMARTInterval: Duration{10 * time.Minute}},
 	}
 }
 
@@ -183,6 +203,15 @@ func (c *Config) Validate() error {
 		if p.Timeout.Duration > 30*time.Minute {
 			errs = append(errs, fmt.Errorf("pre_stop %q: timeout above 30m", p.Name))
 		}
+	}
+	if c.Disks.Smartctl == "" {
+		c.Disks.Smartctl = "smartctl"
+	}
+	if c.Disks.SMARTInterval.Duration == 0 {
+		c.Disks.SMARTInterval.Duration = 10 * time.Minute
+	}
+	if c.Disks.SMARTInterval.Duration < time.Minute || c.Disks.SMARTInterval.Duration > 24*time.Hour {
+		errs = append(errs, fmt.Errorf("disks.smart_interval must be between 1m and 24h"))
 	}
 	if c.NvidiaSMI == "" {
 		c.NvidiaSMI = "nvidia-smi"

@@ -79,3 +79,21 @@ func TestServiceTargetDefaultsToName(t *testing.T) {
 		t.Fatalf("service %+v", s)
 	}
 }
+
+func TestDiskMonitorDefaultsAndLimits(t *testing.T) {
+	cfg, err := Load(write(t, "server: http://example.invalid:7951\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Disks.Enabled() || !cfg.Disks.TopUsersEnabled() || cfg.Disks.Smartctl != "smartctl" ||
+		cfg.Disks.SMARTInterval.Duration != 10*time.Minute {
+		t.Fatalf("defaults: %+v", cfg.Disks)
+	}
+	cfg, err = Load(write(t, "disks:\n  enabled: false\n  top_users: false\n  smart_interval: 30m\n"))
+	if err != nil || cfg.Disks.Enabled() || cfg.Disks.TopUsersEnabled() || cfg.Disks.SMARTInterval.Duration != 30*time.Minute {
+		t.Fatalf("overrides: %v %+v", err, cfg)
+	}
+	if _, err := Load(write(t, "disks:\n  smart_interval: 10s\n")); err == nil || !strings.Contains(err.Error(), "smart_interval") {
+		t.Fatalf("a 10 s SMART interval must be refused: %v", err)
+	}
+}

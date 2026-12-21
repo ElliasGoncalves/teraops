@@ -291,3 +291,21 @@ every commit hash before the first push.
 documented `sh scripts/...` runs dash on Debian and Ubuntu, which rejects `set -o pipefail`; and under sudo the
 golang container runs as root over a checkout owned by another user, so git refuses it ("dubious ownership").
 The version is set by the script anyway, so VCS stamping adds nothing.
+
+## D-55 Physical disks are identified by an opaque hash of WWN, else model + serial
+The agent reports each disk as `dsk_` + 16 hex digits of SHA-256 over the WWN (udev or sysfs), else over
+model + serial, else over the udev bus path (marked `id_source: path`). Kernel names (`sda`, `nvme0n1`) are
+display only. Reason: kernel names change between boots, like GPU indexes (GPUs use the UUID for the same
+reason), and a hash keeps serial numbers out of Prometheus labels while staying stable for history and alerts.
+
+## D-56 Disk readers never wake a sleeping disk
+SMART is read every 10 minutes with `smartctl -n standby`; a disk in standby is skipped and keeps its last
+values, shown as "standby, last value from <time>". An HDD's drivetemp sensor is read only when the disk did
+I/O in the last interval; otherwise the last reading is shown with its time. Reason: a backup HDD that spins
+down should stay down, and reading the sensor of some idle drives resets their spin-down timer. A standby
+check counts as a successful check for the "SMART data stale" alert.
+
+## D-57 Physical disk monitoring is Linux only for now
+On Windows the agent reports `disk_monitor.supported: false` and the UI says "Linux only". Reason: per-disk
+I/O on Windows needs performance counters or WMI whose disk names ("0 C:") are not stable IDs, and SMART
+needs extra tooling; the existing per-volume usage keeps working. Revisit if a Windows host needs it.
