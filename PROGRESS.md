@@ -26,7 +26,7 @@ Status of the TeraOps build, block by block. Update after every block.
 | 19 | Fix-up 2: pre-push review (read-only) | done |
 | 20 | Round 3: deployment fixes (POSIX sh scripts, agent build under sudo) | done |
 | 21 | Round 3: agent physical disk collector | done |
-| 22 | Round 3: disks in API, alerts and UI | in progress |
+| 22 | Round 3: disks in API, alerts and UI | done |
 
 ## Preflight results (Block 0)
 
@@ -36,10 +36,10 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Fix-up round 2 (blocks 18-19) is done: all suites and the smoke test pass (API 150, web 48, Go 39, simulator 15,
-smoke 21/21). The pre-push review is in `.runtime/prepush-review.md` (not tracked). Waiting for a decision before
-the first push: older commits contain synthetic test and example addresses (see REPORT.md, Fix-up round 2);
-either accept them or rewrite history. Nothing has been pushed and there is no remote.
+Round 3 (blocks 20-22) is done: all suites and the smoke test pass (API 171, web 57, Go 58, simulator 18,
+promtool disk rule tests, smoke 27/27). The check of example addresses in early commits was accepted (D-53).
+Next on the hosts: install smartmontools, load drivetemp and upgrade the agents to 0.2.0 (REPORT.md, Round 3,
+Server requirements). Agents stay dry-run. Nothing has been pushed and there is no remote.
 
 ## Known issues
 
