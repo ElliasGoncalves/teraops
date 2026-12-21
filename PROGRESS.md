@@ -24,6 +24,9 @@ Status of the TeraOps build, block by block. Update after every block.
 | 17 | Fix-up 1: simulator mirrors the GPU server, nginx header buffers | done |
 | 18 | Fix-up 2: Settings and card rows aligned (equal heights, actions at the bottom) | done |
 | 19 | Fix-up 2: pre-push review (read-only) | done |
+| 20 | Round 3: deployment fixes (POSIX sh scripts, agent build under sudo) | done |
+| 21 | Round 3: agent physical disk collector | in progress |
+| 22 | Round 3: disks in API, alerts and UI | not started |
 
 ## Preflight results (Block 0)
 

@@ -1,10 +1,11 @@
-#!/usr/bin/env bash
+#!/bin/sh
 # Fills the empty secrets in .env with freshly generated values.
 # Creates .env from .env.example when missing. Existing values are never overwritten
 # (rotating COMMAND_SIGNING_KEY would break every paired agent). Values are never printed.
-set -euo pipefail
+# Plain POSIX sh: works as `sh scripts/gen-secrets.sh` (dash) and `bash scripts/gen-secrets.sh`.
+set -eu
 
-ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ENV_FILE="${1:-$ROOT/.env}"
 EXAMPLE="$ROOT/.env.example"
 
@@ -14,16 +15,15 @@ hex() { rand_bytes "$1" | od -An -vtx1 | tr -d ' \n'; }
 
 p256_scalar() {
   # Any 32 bytes with a first byte below 0xff and not all zero are below the P-256 order.
-  local tmp
-  tmp="$(mktemp)"
+  _p256_tmp="$(mktemp)"
   while true; do
-    rand_bytes 32 > "$tmp"
-    local first
-    first="$(head -c 1 "$tmp" | od -An -tu1 | tr -d ' ')"
-    if [ "$first" -lt 255 ] && [ -n "$(tr -d '\0' < "$tmp" | head -c 1)" ]; then
-      b64url < "$tmp"
-      rm -f "$tmp"
-      return
+    rand_bytes 32 > "$_p256_tmp"
+    _p256_first="$(head -c 1 "$_p256_tmp" | od -An -tu1 | tr -d ' ')"
+    # Non-zero check without command substitution of NUL bytes: count the bytes left after deleting NULs.
+    if [ "$_p256_first" -lt 255 ] && [ "$(tr -d '\000' < "$_p256_tmp" | wc -c)" -gt 0 ]; then
+      b64url < "$_p256_tmp"
+      rm -f "$_p256_tmp"
+      return 0
     fi
   done
 }

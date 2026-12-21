@@ -284,3 +284,10 @@ Commits 3fe4c76 and f7feae6 still contain made-up example addresses in tests and
 a 192.168.x example host, a 6.x example hop, the RFC 1918 block list); the current files use documentation ranges
 (D-52). Reason: they are made-up examples, not the owner's network, and keeping the history avoids rewriting
 every commit hash before the first push.
+
+## D-54 Shell scripts are POSIX sh; agent builds do not stamp VCS data
+`gen-secrets.sh`, `build-agent.sh` and `go.sh` use `#!/bin/sh` and only POSIX features (`set -eu`, `$0`, no
+`pipefail` or `local`), checked with dash and `shellcheck -s sh`. Builds pass `-buildvcs=false`. Reason: the
+documented `sh scripts/...` runs dash on Debian and Ubuntu, which rejects `set -o pipefail`; and under sudo the
+golang container runs as root over a checkout owned by another user, so git refuses it ("dubious ownership").
+The version is set by the script anyway, so VCS stamping adds nothing.

@@ -18,6 +18,17 @@ cd /opt/teraops
 sh scripts/gen-secrets.sh          # writes .env, prints only the names of generated keys
 ```
 
+The shell scripts are plain POSIX sh: `sh scripts/...` (dash on Debian and Ubuntu) and `bash scripts/...` both
+work. Build the agent binaries on the server the same way, with or without sudo:
+
+```sh
+sudo sh scripts/build-agent.sh     # dist/teraops-agent-linux-amd64, -windows-amd64.exe and SHA256SUMS
+```
+
+The build passes `-buildvcs=false`: the version comes from the script (`sh scripts/build-agent.sh 0.2.0`), not
+from git. That also avoids git's "detected dubious ownership" error in the golang container when the checkout
+belongs to your user and the build runs as root under sudo.
+
 Edit `.env`:
 
 | Key | Value |

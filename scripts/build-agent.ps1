@@ -12,7 +12,7 @@ foreach ($target in @(@("linux", "amd64", ""), @("windows", "amd64", ".exe"))) {
     $out = "/work/dist/teraops-agent-$goos-$goarch$ext"
     docker run --rm -v "${root}:/work" -v teraops-gomod:/go/pkg/mod -v teraops-gocache:/root/.cache/go-build `
         -w /work/agent -e CGO_ENABLED=0 -e GOOS=$goos -e GOARCH=$goarch $image `
-        go build -trimpath -ldflags $ldflags -o $out ./cmd/teraops-agent
+        go build -buildvcs=false -trimpath -ldflags $ldflags -o $out ./cmd/teraops-agent
     if ($LASTEXITCODE -ne 0) { throw "build failed for $goos/$goarch" }
     Write-Host "built dist/teraops-agent-$goos-$goarch$ext"
 }
