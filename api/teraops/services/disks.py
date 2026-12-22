@@ -16,6 +16,7 @@ from ..envelope import iso
 from ..models import Device, DeviceDisk
 from ..schemas import MetricsSample
 from .remote_write import Series
+from .settings_store import Thresholds
 
 TYPE_LABELS = {"hdd": "HDD", "ssd": "SSD", "nvme": "NVMe"}
 TRANSPORT_LABELS = {"sata": "SATA", "nvme": "NVMe", "usb": "USB", "sas": "SAS", "virtio": "Virtio", "other": "Other"}
@@ -53,6 +54,24 @@ def health(smart: dict[str, Any]) -> tuple[str, list[str]]:
     if reasons:
         return "warning", reasons
     return "ok", reasons
+
+
+LEVEL_RANK = {"ok": 0, "warning": 1, "critical": 2}
+
+
+def temp_limits(disk_type: str, thresholds: Thresholds | None) -> tuple[float, float]:
+    """(warning, critical) °C for a disk type, from the thresholds saved in Settings (D-63)."""
+    t = thresholds or Thresholds()
+    kind = disk_type if disk_type in ("hdd", "ssd", "nvme") else "ssd"
+    return getattr(t, f"disk_{kind}_temp_warning"), getattr(t, f"disk_{kind}_temp_critical")
+
+
+def temp_level(temp: float | None, disk_type: str, thresholds: Thresholds | None) -> str:
+    """ok, warning or critical; strictly above a limit, like the alert rules."""
+    if temp is None:
+        return "ok"
+    warn, crit = temp_limits(disk_type, thresholds)
+    return "critical" if temp > crit else "warning" if temp > warn else "ok"
 
 
 def _parse(ts: str | None) -> datetime | None:
@@ -135,7 +154,7 @@ def series(device_id: str, sample: MetricsSample, rows: dict[str, DeviceDisk], r
     return out
 
 
-def public(device: Device, rows: list[DeviceDisk]) -> list[dict[str, Any]]:
+def public(device: Device, rows: list[DeviceDisk], thresholds: Thresholds | None = None) -> list[dict[str, Any]]:
     """Disk cards: stored identity and SMART joined with the live values of the latest sample."""
     live = {d.get("id"): d for d in (device.last_metrics or {}).get("physical_disks") or []}
     out = []
@@ -143,6 +162,8 @@ def public(device: Device, rows: list[DeviceDisk]) -> list[dict[str, Any]]:
         d = live.get(r.disk_id)
         smart = (d or {}).get("smart") or r.smart or {}
         state, reasons = health(smart)
+        temperature = (d or {}).get("temperature_c")
+        warn, crit = temp_limits(r.disk_type, thresholds)
         out.append({
             "id": r.disk_id,
             "present": d is not None,
@@ -155,7 +176,10 @@ def public(device: Device, rows: list[DeviceDisk]) -> list[dict[str, Any]]:
             "transport": r.transport,
             "kind_label": kind_label(r.disk_type, r.transport),
             "mounts": r.mounts or [],
-            "temperature_c": (d or {}).get("temperature_c"),
+            "temperature_c": temperature,
+            "temp_warning_c": warn,
+            "temp_critical_c": crit,
+            "temperature_level": temp_level(temperature, r.disk_type, thresholds),
             "temperature_source": (d or {}).get("temperature_source", "none"),
             "temperature_at": (d or {}).get("temperature_at"),
             "io": (d or {}).get("io"),
@@ -174,13 +198,17 @@ def live_disks(m: dict[str, Any]) -> list[dict[str, Any]]:
     return m.get("physical_disks") or []
 
 
-def summary_fields(m: dict[str, Any]) -> dict[str, Any]:
+def summary_fields(m: dict[str, Any], thresholds: Thresholds | None = None) -> dict[str, Any]:
     disks = live_disks(m)
     temps = [d["temperature_c"] for d in disks if d.get("temperature_c") is not None]
+    levels = [temp_level(d.get("temperature_c"), d.get("type", ""), thresholds) for d in disks]
     unhealthy = sum(1 for d in disks if health(d.get("smart") or {})[0] in ("failed", "warning"))
     return {
         "disk_count": len(disks),
         "disk_max_temperature_c": max(temps, default=None),
+        # The worst level over all disks, each against its own type's thresholds: an HDD at 52 °C is a
+        # warning even when an NVMe drive at 60 °C is the hottest disk.
+        "disk_temperature_level": max(levels, key=LEVEL_RANK.__getitem__, default="ok"),
         "disks_unhealthy": unhealthy,
     }
 

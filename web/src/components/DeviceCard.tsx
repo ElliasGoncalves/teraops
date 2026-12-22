@@ -10,8 +10,12 @@ const TYPE_LABEL: Record<Device["device_type"], string> = {
   rig: "Mining rig",
 };
 
-function Temp({ value, warn, crit }: { value: number | null | undefined; warn?: number; crit?: number }) {
-  const level = tempLevel(value, warn, crit);
+function Temp({ value }: { value: number | null | undefined }) {
+  const level = tempLevel(value);
+  return <span className={level === "ok" ? "" : `t-${level}`}>{celsius(value)}{level === "critical" ? " ▲" : ""}</span>;
+}
+
+function LevelTemp({ value, level }: { value: number | null | undefined; level: "ok" | "warning" | "critical" }) {
   return <span className={level === "ok" ? "" : `t-${level}`}>{celsius(value)}{level === "critical" ? " ▲" : ""}</span>;
 }
 
@@ -51,9 +55,10 @@ export function DeviceCard({ device }: { device: Device }) {
             <div className="stat"><div className="k">Disk max</div><div className="v">{percent(s.disk_max_used_percent)}</div></div>
             <div className="stat"><div className="k">Updates</div><div className="v">{device.updates.total || "0"}</div></div>
             {(s.disk_count ?? 0) > 0 && (
-              // Coloured by the lowest default (HDD) limits: a precise per-disk view is on the detail page.
-              <div className="stat"><div className="k">Disk max temp</div>
-                <div className="v"><Temp value={s.disk_max_temperature_c} warn={50} crit={55} /></div></div>
+              // Coloured by the worst disk against its own type's thresholds from Settings (computed by the API).
+              <div className="stat" title="Coloured when any disk is above its type's temperature threshold">
+                <div className="k">Disk max temp</div>
+                <div className="v"><LevelTemp value={s.disk_max_temperature_c} level={s.disk_temperature_level ?? "ok"} /></div></div>
             )}
           </>
         )}

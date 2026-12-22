@@ -16,7 +16,8 @@ function disk(over: Partial<PhysicalDisk> = {}): PhysicalDisk {
   return {
     id: "dsk_00000000000000a1", present: true, name: "sda", model: "Samsung SSD 870 EVO 1TB", serial: "SIM0TEST0001",
     id_source: "wwn", size_bytes: 1000204886016, type: "ssd", transport: "sata", kind_label: "SATA SSD",
-    mounts: ["/", "/boot/efi"], temperature_c: 38, temperature_source: "hwmon", temperature_at: null,
+    mounts: ["/", "/boot/efi"], temperature_c: 38, temp_warning_c: 65, temp_critical_c: 70, temperature_level: "ok",
+    temperature_source: "hwmon", temperature_at: null,
     io: { read_bytes_per_s: 2 * 1024 * 1024, write_bytes_per_s: 512 * 1024, read_iops: 40, write_iops: 12, busy_percent: 7, latency_ms: 0.4 },
     smart: { state: "ok", checked_at: new Date().toISOString(), collected_at: new Date().toISOString(), passed: true,
       power_on_hours: 8123, reallocated_sectors: 0, pending_sectors: 0, offline_uncorrectable: 0, udma_crc_errors: 0 },
@@ -29,7 +30,7 @@ function disksReply(over: Partial<DeviceDisks> = {}): DeviceDisks {
   return {
     disks: [
       disk(),
-      disk({ id: "dsk_00000000000000b2", name: "sdb", model: "Samsung SSD 870 EVO 2TB", mounts: ["/data"], temperature_c: 67,
+      disk({ id: "dsk_00000000000000b2", name: "sdb", model: "Samsung SSD 870 EVO 2TB", mounts: ["/data"], temperature_c: 67, temp_warning_c: 60, temp_critical_c: 72, temperature_level: "warning",
         smart: { state: "ok", passed: true, pending_sectors: 2, reallocated_sectors: 0, udma_crc_errors: 0 },
         health: "warning", health_reasons: ["2 pending sectors"] }),
     ],
@@ -69,8 +70,11 @@ describe("Disks section", () => {
     const second = screen.getByRole("article", { name: "Disk Samsung SSD 870 EVO 2TB" });
     expect(within(second).getByText("SMART warning")).toBeInTheDocument();
     expect(second).toHaveTextContent("2 pending sectors");
-    // 67 °C is above the SATA SSD warning (65) but below critical (70).
+    // The level comes from the API (Settings thresholds for this type), with the limits in the tooltip.
     expect(within(second).getByText("67 °C")).toHaveClass("t-warning");
+    expect(within(second).getByText("67 °C").closest(".stat")).toHaveAttribute("title",
+      "SATA SSD limits: warning above 60 °C, critical above 72 °C (Settings)");
+    expect(within(root).getByText("38 °C")).not.toHaveClass("t-warning");
   });
 
   it("asks for per-disk history with the disk ID and follows the disk and range selectors", async () => {
@@ -127,10 +131,19 @@ describe("disk helpers", () => {
 describe("DeviceCard disks", () => {
   it("shows the disk max temperature and a red badge when a disk is not healthy", () => {
     const d = device();
-    renderWithRouter(<DeviceCard device={{ ...d, summary: { ...d.summary, disk_count: 2, disk_max_temperature_c: 41, disks_unhealthy: 1 } }} />);
+    renderWithRouter(<DeviceCard device={{ ...d, summary: { ...d.summary, disk_count: 2, disk_max_temperature_c: 41, disks_unhealthy: 1,
+      disk_temperature_level: "ok" } }} />);
     expect(screen.getByText("Disk max temp")).toBeInTheDocument();
-    expect(screen.getByText("41 °C")).toBeInTheDocument();
+    expect(screen.getByText("41 °C")).not.toHaveClass("t-warning");
     expect(screen.getByText("1 disk not healthy").closest(".badge")).toHaveClass("critical");
+  });
+
+  it("colours the disk temperature by the level the API computed from Settings, not by fixed limits", () => {
+    const d = device();
+    // 41 °C would be fine under any default limit; an edited HDD threshold made it critical.
+    renderWithRouter(<DeviceCard device={{ ...d, summary: { ...d.summary, disk_count: 1, disk_max_temperature_c: 41,
+      disks_unhealthy: 0, disk_temperature_level: "critical" } }} />);
+    expect(screen.getByText(/41 °C/)).toHaveClass("t-critical");
   });
 
   it("hides the disk temperature when the agent reports no physical disks", () => {

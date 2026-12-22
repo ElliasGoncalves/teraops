@@ -2,11 +2,8 @@ import { useState } from "react";
 import { api } from "../api";
 import { usePoll } from "../hooks";
 import type { DeviceDisks, DiskSmart, DiskUser, PhysicalDisk } from "../types";
-import { ago, bytes, celsius, dateTime, num, percent, rate, tempLevel } from "../format";
+import { ago, bytes, celsius, dateTime, num, percent, rate } from "../format";
 import { HistoryChart, type ChartDef, type Range } from "../components/HistoryChart";
-
-/** Default alert thresholds per disk type (warning, critical), the same defaults as Settings → Alert thresholds. */
-export const DISK_TEMP_LIMITS: Record<string, [number, number]> = { hdd: [50, 55], ssd: [65, 70], nvme: [70, 75] };
 
 const RANGES: Range[] = ["1h", "24h", "7d", "30d"];
 
@@ -54,8 +51,11 @@ function Counter({ label, value, bad, title }: { label: string; value: number | 
 
 function DiskCard({ disk }: { disk: PhysicalDisk }) {
   const s = disk.smart ?? {};
-  const [warn, crit] = DISK_TEMP_LIMITS[disk.type] ?? DISK_TEMP_LIMITS.ssd;
-  const level = tempLevel(disk.temperature_c, warn, crit);
+  // The API compares with the thresholds saved in Settings for this disk's type (D-63).
+  const level = disk.temperature_level ?? "ok";
+  const limits = disk.temp_warning_c != null && disk.temp_critical_c != null
+    ? `${disk.kind_label} limits: warning above ${num(disk.temp_warning_c)} °C, critical above ${num(disk.temp_critical_c)} °C (Settings)`
+    : undefined;
   const health = HEALTH[disk.health] ?? HEALTH.unknown;
   const io = disk.io;
   const nvme = disk.type === "nvme";
@@ -83,7 +83,7 @@ function DiskCard({ disk }: { disk: PhysicalDisk }) {
         <ul className="small disk-reasons">{disk.health_reasons.map((r) => <li key={r}>{r}</li>)}</ul>
       )}
       <div className="stats">
-        <div className="stat"><div className="k">Temperature</div>
+        <div className="stat" title={limits}><div className="k">Temperature</div>
           <div className={`v ${level === "ok" ? "" : `t-${level}`}`}>{disk.temperature_c == null ? "–" : celsius(disk.temperature_c)}</div>
           <div className="sub">{tempNote}</div></div>
         <div className="stat"><div className="k">Read</div><div className="v">{rate(io?.read_bytes_per_s)}</div></div>

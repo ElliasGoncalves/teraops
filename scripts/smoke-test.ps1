@@ -268,7 +268,7 @@ try {
     $top = if ($dd) { @($dd.top) } else { @() }
     Add-Result "Top disk users reported" ($top.Count -gt 0) "$($top.Count) entries, first $($top[0].kind) $($top[0].name)"
     $card = Get-Device "gpu-server"
-    Add-Result "Device card has disk max temperature" ($card.summary.disk_count -eq 2 -and $card.summary.disk_max_temperature_c -gt 0 -and $card.summary.disks_unhealthy -eq 0) "max $($card.summary.disk_max_temperature_c) C"
+    Add-Result "Device card has disk max temperature" ($card.summary.disk_count -eq 2 -and $card.summary.disk_max_temperature_c -gt 0 -and $card.summary.disks_unhealthy -eq 0 -and $card.summary.disk_temperature_level -eq "ok") "max $($card.summary.disk_max_temperature_c) C, level $($card.summary.disk_temperature_level)"
 
     # 4. Alerts: hot GPU and a device going offline.
     Invoke-Compose exec -T simulator python /app/teraops_sim.py hot-gpu gpu-server 2 87 | Out-Null

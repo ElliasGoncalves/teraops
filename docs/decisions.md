@@ -347,3 +347,11 @@ no tunnel headers) and is audited (`setup_enrolment_restarted`). `reset-admin` a
 Reason: in production the SSH tunnel dropped during enrolment and the only way out was wiping the database; an
 account that never confirmed a code has never been usable, so letting the local operator restart it gives away
 nothing that first-run setup does not.
+
+## D-63 Disk temperature colours come from the API, using the saved thresholds per disk type
+The API adds `temp_warning_c`, `temp_critical_c` and `temperature_level` to each disk and `disk_temperature_level`
+to the device summary, comparing each disk with the Settings thresholds for its type (strictly above, like the
+alert rules). The overview card colours "Disk max temp" by the worst level over all disks, not by the hottest
+disk's own limits. Reason: the UI used built-in defaults, so an edited threshold changed the alerts but not the
+colours; and with mixed disks the hottest one is not always the one in trouble (an HDD at 53 °C is over its limit
+while an NVMe drive at 60 °C is fine). Computing it server-side keeps one comparison for UI and alerts.

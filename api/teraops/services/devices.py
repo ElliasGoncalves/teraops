@@ -16,6 +16,7 @@ from ..db import now
 from ..envelope import ApiError, iso, new_id
 from ..models import Command, Device
 from . import disks as disk_svc
+from .settings_store import Thresholds
 from .signing import CommandSigner
 
 log = logging.getLogger("teraops.devices")
@@ -33,7 +34,7 @@ def is_online(app: FastAPI, device: Device) -> bool:
     return app.state.hub.is_connected(device.id) and age < AGENT_ONLINE_SECONDS
 
 
-def summary(device: Device) -> dict[str, Any]:
+def summary(device: Device, thresholds: Thresholds | None = None) -> dict[str, Any]:
     m = device.last_metrics or {}
     gpus = m.get("gpus") or []
     temps = [g["temperature_c"] for g in gpus if g.get("temperature_c") is not None]
@@ -49,11 +50,12 @@ def summary(device: Device) -> dict[str, Any]:
         "power_w": m.get("power_w"),
         "hashrate_hs": rig.get("hashrate_hs"),
         "uptime_seconds": m.get("uptime_seconds"),
-        **disk_svc.summary_fields(m),
+        **disk_svc.summary_fields(m, thresholds),
     }
 
 
-def to_public(app: FastAPI, device: Device, active_alerts: int = 0, detail: bool = False) -> dict[str, Any]:
+def to_public(app: FastAPI, device: Device, active_alerts: int = 0, detail: bool = False,
+              thresholds: Thresholds | None = None) -> dict[str, Any]:
     updates = device.updates or {}
     out: dict[str, Any] = {
         "id": device.id,
@@ -70,7 +72,7 @@ def to_public(app: FastAPI, device: Device, active_alerts: int = 0, detail: bool
         "dry_run": bool((device.capabilities or {}).get("dry_run", True)),
         "baseline_watts": device.baseline_watts,
         "power_source": device.power_source,
-        "summary": summary(device),
+        "summary": summary(device, thresholds),
         "updates": {"counts": updates.get("counts", {}), "total": updates.get("total", 0),
                     "checked_at": updates.get("checked_at")},
         "active_alerts": active_alerts,

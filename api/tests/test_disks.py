@@ -197,6 +197,52 @@ async def test_disk_temperature_thresholds(client, admin):
     assert detail["message"] == "Must be above the NVMe temperature warning"
 
 
+def test_temperature_levels_follow_the_saved_thresholds(env):
+    """Disk cards and the device card colour temperatures by the Settings thresholds for each disk's type (D-63)."""
+    paired = env.pair()
+    dev = paired["device_id"]
+    hdd = physical_disk(1, type="hdd", model="WDC WD80EFZZ", temperature_c=47.0)
+    nvme = physical_disk(2, temperature_c=60.0)
+    send(env, paired["device_token"], disk_sample([physical_disk(0), hdd, nvme]))
+
+    def views():
+        disks = {d["id"]: d for d in env.tc.get(f"/v1/devices/{dev}/disks").json()["data"]["disks"]}
+        card = next(d for d in env.tc.get("/v1/devices").json()["data"] if d["id"] == dev)["summary"]
+        return disks, card
+
+    disks, card = views()
+    assert (disks[DISK_IDS[1]]["temp_warning_c"], disks[DISK_IDS[1]]["temp_critical_c"]) == (50, 55)
+    assert (disks[DISK_IDS[2]]["temp_warning_c"], disks[DISK_IDS[2]]["temp_critical_c"]) == (70, 75)
+    assert {k: d["temperature_level"] for k, d in disks.items()} == {
+        DISK_IDS[0]: "ok", DISK_IDS[1]: "ok", DISK_IDS[2]: "ok"}
+    assert card["disk_max_temperature_c"] == 60.0 and card["disk_temperature_level"] == "ok"
+
+    r = env.tc.patch("/v1/settings/thresholds", headers=env.csrf, json={
+        "disk_hdd_temp_warning": 45, "disk_hdd_temp_critical": 52,
+        "disk_nvme_temp_warning": 55, "disk_nvme_temp_critical": 58})
+    assert r.status_code == 200, r.text
+    disks, card = views()
+    assert (disks[DISK_IDS[1]]["temp_warning_c"], disks[DISK_IDS[1]]["temp_critical_c"]) == (45, 52)
+    assert disks[DISK_IDS[1]]["temperature_level"] == "warning"   # HDD 47 > 45
+    assert disks[DISK_IDS[2]]["temperature_level"] == "critical"  # NVMe 60 > 58
+    assert disks[DISK_IDS[0]]["temperature_level"] == "ok"        # SATA SSD 34, SSD limits unchanged
+    assert card["disk_temperature_level"] == "critical"
+    detail = env.tc.get(f"/v1/devices/{dev}").json()["data"]
+    assert detail["summary"]["disk_temperature_level"] == "critical"
+    assert {d["id"]: d["temperature_level"] for d in detail["disks"]}[DISK_IDS[1]] == "warning"
+
+
+def test_worst_level_wins_over_the_hottest_disk():
+    t = disk_svc.Thresholds(disk_hdd_temp_warning=45, disk_hdd_temp_critical=52)
+    m = {"physical_disks": [{"type": "hdd", "temperature_c": 53.0}, {"type": "nvme", "temperature_c": 60.0}]}
+    fields = disk_svc.summary_fields(m, t)
+    assert fields["disk_max_temperature_c"] == 60.0 and fields["disk_temperature_level"] == "critical"
+    assert disk_svc.temp_level(70.0, "nvme", None) == "ok"      # strictly above, like the alert rules
+    assert disk_svc.temp_level(70.1, "nvme", None) == "warning"
+    assert disk_svc.temp_level(None, "hdd", t) == "ok"
+    assert disk_svc.summary_fields({}, t)["disk_temperature_level"] == "ok"
+
+
 def test_status_tick_writes_disk_thresholds(env):
     from teraops.services import status
 

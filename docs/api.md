@@ -114,7 +114,8 @@ Power limits set by `set_power_limit` and `reduce_all_gpus` last until the next 
 
 Physical disks (device detail `disks`, and `GET /v1/devices/{id}/disks`): each disk has `id` (opaque, D-55),
 `present` (in the latest sample), `name` (`sda`, display only), `model`, `serial`, `size_bytes`, `type` (`hdd`,
-`ssd`, `nvme`), `transport`, `kind_label` ("HDD", "SATA SSD", "NVMe"...), `mounts`, `temperature_c`,
+`ssd`, `nvme`), `transport`, `kind_label` ("HDD", "SATA SSD", "NVMe"...), `mounts`, `temperature_c`, `temp_warning_c` and `temp_critical_c` (the
+Settings thresholds for this disk's type), `temperature_level` (`ok`, `warning`, `critical`; strictly above a limit),
 `temperature_source` (`hwmon`, `smart`, `none`), `temperature_at` (set when the value is a last reading), `io`
 (`read_bytes_per_s`, `write_bytes_per_s`, `read_iops`, `write_iops`, `busy_percent`, `latency_ms`), `smart`
 (`state`: `ok`, `standby`, `unavailable` or `pending`; `hint`; `checked_at`; `collected_at`; `passed`;
@@ -123,7 +124,8 @@ Physical disks (device detail `disks`, and `GET /v1/devices/{id}/disks`): each d
 `health` (`ok`, `warning`, `failed`, `unknown`) and `health_reasons`. The `/disks` endpoint adds `top` (up to 10
 of `{kind: container|process, name, pid, processes, read_bytes_per_s, write_bytes_per_s}`), `monitor`
 (`supported`, `note` such as `linux_only`, `smart_hint`, `top_users_hint`), `received_at` and `online`. Device
-cards' `summary` adds `disk_count`, `disk_max_temperature_c` and `disks_unhealthy`. Disks the agent stops
+cards' `summary` adds `disk_count`, `disk_max_temperature_c`, `disk_temperature_level` (the worst level over all
+disks, each against its own type's thresholds) and `disks_unhealthy`. Disks the agent stops
 reporting stay listed with `present: false` and their last SMART values.
 
 Command statuses: `pending` (stored), `sent` (delivered to the agent), then one final state: `dry_run` (the

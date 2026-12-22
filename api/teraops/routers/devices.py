@@ -20,6 +20,7 @@ from ..schemas import DEVICE_TYPES, KNOWN_ACTIONS
 from ..security.crypto import token_hash
 from ..services import devices as svc
 from ..services import disks as disk_svc
+from ..services import settings_store
 from ..services.prom import device_history
 
 router = APIRouter(prefix="/v1", tags=["devices"])
@@ -132,7 +133,8 @@ async def pairing_code_status(
 async def list_devices(request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)):
     devices = (await db.scalars(select(Device).order_by(Device.name))).all()
     counts = await alert_counts(db)
-    return page([svc.to_public(request.app, d, counts.get(d.id, 0)) for d in devices])
+    thresholds = await settings_store.get_section(db, "thresholds")
+    return page([svc.to_public(request.app, d, counts.get(d.id, 0), thresholds=thresholds) for d in devices])
 
 
 @router.get("/devices/{device_id}")
@@ -141,14 +143,17 @@ async def device_detail(
 ):
     device = await get_device(db, device_id)
     counts = await alert_counts(db)
-    out = svc.to_public(request.app, device, counts.get(device.id, 0), detail=True)
+    thresholds = await settings_store.get_section(db, "thresholds")
+    out = svc.to_public(request.app, device, counts.get(device.id, 0), detail=True, thresholds=thresholds)
     out["disks"] = await device_disks(db, device)
     return ok(out)
 
 
 async def device_disks(db: AsyncSession, device: Device) -> list[dict]:
+    """Disk cards, with temperature levels from the thresholds saved in Settings (D-63)."""
     rows = (await db.scalars(select(DeviceDisk).where(DeviceDisk.device_id == device.id))).all()
-    return disk_svc.public(device, list(rows))
+    thresholds = await settings_store.get_section(db, "thresholds")
+    return disk_svc.public(device, list(rows), thresholds)
 
 
 @router.get("/devices/{device_id}/disks")
@@ -213,7 +218,8 @@ async def update_device(
                        actor_name=auth.user.username, device_id=device.id, target=device.name, ip=auth.ip,
                        details=changes, commit=False)
     await db.commit()
-    return ok(svc.to_public(request.app, device, detail=True))
+    thresholds = await settings_store.get_section(db, "thresholds")
+    return ok(svc.to_public(request.app, device, detail=True, thresholds=thresholds))
 
 
 @router.delete("/devices/simulated")

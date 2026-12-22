@@ -35,6 +35,8 @@ export interface DeviceSummary {
   disk_max_temperature_c?: number | null;
   /** Disks whose SMART health is "warning" or "failed". */
   disks_unhealthy?: number;
+  /** Worst disk temperature level, each disk against its own type's thresholds from Settings. */
+  disk_temperature_level?: "ok" | "warning" | "critical";
 }
 
 export interface UpdateItem {
@@ -192,6 +194,10 @@ export interface PhysicalDisk {
   kind_label: string;
   mounts: string[];
   temperature_c: number | null;
+  /** Thresholds saved in Settings for this disk's type (HDD, SATA SSD, NVMe). */
+  temp_warning_c?: number;
+  temp_critical_c?: number;
+  temperature_level?: "ok" | "warning" | "critical";
   temperature_source: string;
   temperature_at: string | null;
   io: DiskIO | null;
