@@ -329,3 +329,11 @@ and are what the owner wants to see in history.
 disk ID. A disk missing from the latest sample stays listed with `present: false` and its last values, and is
 deleted only with its device. Reason: a disk that vanished is exactly the one whose last SMART data matters,
 and serials stay in the database instead of metric labels (D-55).
+
+## D-61 The PWA assumes every request needs an authenticating proxy's cookie
+The manifest link has `crossorigin="use-credentials"`, the manifest is served as `application/manifest+json`
+with an explicit `id`, everything it references is same-origin, and the service worker caches only direct,
+successful same-origin responses (never a redirect), under a new cache name. Reason: in production Cloudflare
+Access guards the whole hostname; browsers fetch the manifest without cookies by default, so Access answered with
+its login redirect and Android refused to install the app, and a service worker that cached any response could
+store that redirect as the offline shell or an icon. Bypass rules for static files become optional.

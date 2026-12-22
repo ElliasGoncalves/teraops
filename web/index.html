@@ -8,7 +8,9 @@
     <meta name="description" content="TeraOps: self-hosted control panel for your machines" />
     <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <!-- use-credentials: browsers fetch the manifest without cookies otherwise, and an authenticating proxy
+         (Cloudflare Access) answers with its login redirect, so Android refuses to install the app. -->
+    <link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials" />
     <title>TeraOps</title>
   </head>
   <body>

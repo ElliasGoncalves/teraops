@@ -2,6 +2,7 @@
   "name": "TeraOps",
   "short_name": "TeraOps",
   "description": "Self-hosted control panel for your machines",
+  "id": "/",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

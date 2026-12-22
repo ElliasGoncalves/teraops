@@ -187,6 +187,11 @@ try {
     $health = Wait-Until { (Invoke-WebRequest "$base/health" -UseBasicParsing).StatusCode -eq 200 } 60
     $index = Invoke-WebRequest "$base/" -UseBasicParsing
     Add-Result "Stack healthy, web app served" ([bool]$health -and $index.Content -match "TeraOps") ""
+    # Behind an authenticating proxy the manifest must be fetched with cookies, and must be a real manifest.
+    $manifestLink = $index.Content -match '<link[^>]*rel="manifest"[^>]*crossorigin="use-credentials"'
+    $manifest = Invoke-WebRequest "$base/manifest.webmanifest" -UseBasicParsing
+    $manifestType = $manifest.Headers["Content-Type"]
+    Add-Result "Manifest link sends credentials, served as a manifest" ($manifestLink -and $manifestType -like "application/manifest+json*") "content type $manifestType"
     $openapi = Invoke-Api GET "/v1/openapi.json"
     Add-Result "API docs disabled in production" ($openapi.Status -eq 404) "status $($openapi.Status)"
 

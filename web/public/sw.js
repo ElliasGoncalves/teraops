@@ -1,9 +1,32 @@
 /* TeraOps service worker: app-shell cache and Web Push. API responses are never cached. */
-const CACHE = "teraops-shell-v1";
+// v2: earlier versions could cache an authenticating proxy's login redirect; bumping the name drops those caches.
+const CACHE = "teraops-shell-v2";
 const SHELL = ["/", "/manifest.webmanifest", "/icons/icon.svg", "/icons/icon-192.png", "/icons/icon-512.png"];
 
+// Behind an authenticating proxy (Cloudflare Access) an expired session turns any request into a redirect to
+// the proxy's login page. Only a direct, successful, same-origin response may be cached, or the offline shell
+// and the icons would be replaced by that redirect.
+function cacheable(resp) {
+  return resp && resp.ok && resp.type === "basic" && !resp.redirected;
+}
+
+function put(key, resp) {
+  if (!cacheable(resp)) return;
+  const copy = resp.clone();
+  caches.open(CACHE).then((c) => c.put(key, copy));
+}
+
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // Same-origin requests carry the proxy's cookie (credentials "same-origin"). A shell file that cannot be
+  // fetched does not block the install: it is cached on first use instead.
+  event.waitUntil(
+    caches.open(CACHE)
+      .then((c) => Promise.all(SHELL.map((path) =>
+        fetch(path, { credentials: "same-origin", redirect: "error" })
+          .then((resp) => (cacheable(resp) ? c.put(path, resp) : undefined))
+          .catch(() => undefined))))
+      .then(() => self.skipWaiting()),
+  );
 });
 
 self.addEventListener("activate", (event) => {
@@ -25,8 +48,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(req)
         .then((resp) => {
-          const copy = resp.clone();
-          caches.open(CACHE).then((c) => c.put("/", copy));
+          put("/", resp);
           return resp;
         })
         .catch(() => caches.match("/")),
@@ -37,8 +59,7 @@ self.addEventListener("fetch", (event) => {
     // Hashed build assets never change: cache first.
     event.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((resp) => {
-        const copy = resp.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
+        put(req, resp);
         return resp;
       })),
     );
