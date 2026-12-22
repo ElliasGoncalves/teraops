@@ -176,6 +176,14 @@ async def handle_message(app, device_id: str, msg: dict) -> None:
             raise ValueError("unknown message type")
 
 
+def _audit_commands(details: dict) -> dict:
+    """The exact command lines (with their environment) for the audit entry; the message may be shortened."""
+    commands = details.get("commands")
+    if not isinstance(commands, list) or not all(isinstance(c, str) for c in commands):
+        return {}
+    return {"commands": [c[:4000] for c in commands[:20]]}
+
+
 async def handle_result(db: AsyncSession, device: Device, result: ResultMessage) -> None:
     cmd = await db.get(Command, result.command_id)
     if cmd is None or cmd.device_id != device.id or cmd.finished_at is not None:
@@ -189,6 +197,7 @@ async def handle_result(db: AsyncSession, device: Device, result: ResultMessage)
         audit_result = "dry_run"
     await audit.record(db, action=f"action_{cmd.action}_result", result=audit_result, actor_type="device",
                        actor_id=device.id, actor_name=device.name, device_id=device.id, target=device.name,
-                       details={"command_id": cmd.id, "message": result.message, "dry_run": result.dry_run},
+                       details={"command_id": cmd.id, "message": result.message, "dry_run": result.dry_run,
+                                **_audit_commands(result.details)},
                        commit=False)
     await db.commit()

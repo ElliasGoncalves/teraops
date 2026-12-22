@@ -143,7 +143,7 @@ When something is missing the agent says why, and the device page shows it:
 | `restart_service` | `systemctl restart <target>` or `docker restart <target>` | `Restart-Service -Name '<target>' -Force` |
 | `set_power_limit` | fresh `nvidia-smi` query, check min/max of that card, `nvidia-smi -i <uuid> -pl <watts>` | same (needs admin) |
 | `reduce_all_gpus` | every GPU to `percent` of its default limit, clamped to min/max | same |
-| `apply_security_updates` | `apt-get update`, then `apt-get install --only-upgrade` of security packages that are not held and not protected | not supported |
+| `apply_security_updates` | `apt-get update`, then `apt-get install --only-upgrade -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold` of security packages that are not held and not protected; both with `DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C` | not supported |
 
 Power limits set from TeraOps (`set_power_limit`, `reduce_all_gpus`) last until the next reboot. The agent
 runs `nvidia-smi -pl` only and never edits system files to persist a limit (decision D-40). Boot-time defaults
@@ -162,6 +162,21 @@ ExecStart=/usr/bin/nvidia-smi -i <GPU_UUID> -pl <WATTS>
 [Install]
 WantedBy=multi-user.target
 ```
+
+Security updates run non-interactively and keep existing config files. `NEEDRESTART_MODE=l` (agent 0.2.1 and
+later) makes needrestart, which dpkg runs after upgrades on Ubuntu 22.04 and later, only *list* services that use
+old libraries: it never restarts services itself, so docker, containerd and their containers keep running (D-64).
+Restart what it lists yourself at a quiet time (`sudo needrestart -r l` shows the list), or reboot. Agent 0.2.0
+and earlier did not set it, and a real run there could restart docker. The "would run" result and the audit log
+show each command with its environment, for example
+`DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C apt-get install --only-upgrade -y -q ... openssl`.
+`install --only-upgrade` installs apt's candidate version of each named package (from `-updates` if that is
+newer than `-security`) and may upgrade their dependencies, but never a held package: TeraOps does not pass
+`--allow-change-held-packages`. Hold anything that must not move (`apt-mark hold`), on top of `never_upgrade`.
+
+A result message longer than 1000 characters (a long package list) is shortened with a note; the full command
+lines are kept in the command's details and in the audit entry (`commands`). Agent 0.2.0 and earlier sent the
+long message as is, and the server dropped that result.
 
 One action runs at a time. A pre-stop step that fails or times out is reported but does not block
 the shutdown, because waiting forever would be worse. Shutdown and reboot report their result before the

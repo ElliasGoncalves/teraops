@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"teraops/agent/internal/config"
 	"teraops/agent/internal/execx"
@@ -219,13 +220,59 @@ func TestSecurityUpdatesOnlySecurityAndNeverKernel(t *testing.T) {
 	if len(m) != 2 || m[0] != "apt-get update -q" {
 		t.Fatalf("got %v", m)
 	}
+	// The result details list each command with its environment, exactly as it ran.
+	cmds, _ := res.Details["commands"].([]string)
+	if len(cmds) != 2 || !strings.HasPrefix(cmds[1], "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C apt-get install") {
+		t.Fatalf("commands %v", res.Details["commands"])
+	}
 	if !strings.HasSuffix(m[1], "--force-confold openssl") || strings.Contains(m[1], "linux-image") || strings.Contains(m[1], "vim") {
 		t.Fatalf("install line %q", m[1])
 	}
 	for _, c := range fake.Calls {
-		if c.Name == "apt-get" && !reflect.DeepEqual(c.Env, []string{"DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"}) {
+		if c.Name == "apt-get" && !reflect.DeepEqual(c.Env, []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l", "LC_ALL=C"}) {
 			t.Fatalf("apt-get env %v", c.Env)
 		}
+	}
+}
+
+// needrestart must only list services: a real run must never restart docker or containerd (D-64).
+func TestSecurityUpdatesDryRunShowsTheEnvironment(t *testing.T) {
+	e, fake := newExec(t, "linux", true, config.ActionApplySecurityUpdates)
+	res, _ := e.Execute(context.Background(), cmd(config.ActionApplySecurityUpdates, nil))
+	env := "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C "
+	want := "would run: " + env + "apt-get update -q ; " + env +
+		"apt-get install --only-upgrade -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold openssl"
+	if res.Status != "succeeded" || res.Message != want {
+		t.Fatalf("got %q\nwant %q", res.Message, want)
+	}
+	if m := mutating(fake.Lines()); len(m) != 0 {
+		t.Fatalf("dry run ran %v", m)
+	}
+	cmds, _ := res.Details["commands"].([]string)
+	if len(cmds) != 2 || !strings.HasPrefix(cmds[1], env+"apt-get install") {
+		t.Fatalf("details %v", res.Details)
+	}
+}
+
+func TestLongResultMessagesAreCappedForTheServer(t *testing.T) {
+	long := "would run: " + strings.Repeat("libexample-package ", 80)
+	got := CapMessage(long)
+	if len(got) > MaxMessage || !strings.HasSuffix(got, "full commands in the command details)") || !strings.HasPrefix(got, "would run: ") {
+		t.Fatalf("len %d: %q", len(got), got)
+	}
+	if CapMessage("would run: x") != "would run: x" {
+		t.Fatal("short messages must stay as they are")
+	}
+	// Never cut inside a multi-byte character.
+	if !utf8.ValidString(CapMessage(strings.Repeat("é", 900))) {
+		t.Fatal("invalid UTF-8")
+	}
+}
+
+func TestStepLineWithoutEnvironmentIsUnchanged(t *testing.T) {
+	s := Step{Name: "nvidia-smi", Args: []string{"-i", "GPU-x", "-pl", "105"}}
+	if s.Line() != "nvidia-smi -i GPU-x -pl 105" {
+		t.Fatalf("got %q", s.Line())
 	}
 }
 

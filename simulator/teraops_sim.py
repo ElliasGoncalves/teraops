@@ -411,7 +411,8 @@ def plan(dev: SimDevice, action: str, params: dict[str, Any], limits: dict[int, 
                 for g in dev.gpus]
     if action == "apply_security_updates":
         pkgs = " ".join(u["name"] for u in dev.updates if u["category"] == "security" and not u.get("held"))
-        return ["apt-get update -q", f"apt-get install --only-upgrade -y -q {pkgs}"]
+        env = "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C"
+        return [f"{env} apt-get update -q", f"{env} apt-get install --only-upgrade -y -q {pkgs}"]
     raise ValueError("unknown action")
 
 

@@ -267,9 +267,13 @@ def test_power_limit_action_full_flow(env):
         with pytest.raises(Exception):
             verify(paired["server_public_key"], msg["payload"][:-2] + "AA", msg["signature"])
         ws.send_json({"type": "result", "command_id": body["id"], "status": "succeeded", "dry_run": True,
-                      "message": "would run: nvidia-smi -i GPU-... -pl 150"})
+                      "message": "would run: nvidia-smi -i GPU-... -pl 150",
+                      "details": {"commands": ["nvidia-smi -i GPU-... -pl 150"]}})
         ws.send_json({"type": "ping"})
         assert wait_for(env, lambda: env.query(select(Command))[0].status == "dry_run")
+    # The audit entry keeps the exact command lines, even when the agent had to shorten the message.
+    entry = env.query(select(AuditEntry).where(AuditEntry.action == "action_set_power_limit_result"))[0]
+    assert entry.details["commands"] == ["nvidia-smi -i GPU-... -pl 150"]
     r = env.tc.get(f"/v1/commands/{cmd['id']}")
     assert r.json()["data"]["status"] == "dry_run" and r.json()["data"]["dry_run"] is True
     actions = [(a.action, a.result) for a in env.query(select(AuditEntry).order_by(AuditEntry.ts))]

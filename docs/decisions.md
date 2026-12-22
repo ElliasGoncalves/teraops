@@ -355,3 +355,12 @@ alert rules). The overview card colours "Disk max temp" by the worst level over 
 disk's own limits. Reason: the UI used built-in defaults, so an edited threshold changed the alerts but not the
 colours; and with mixed disks the hottest one is not always the one in trouble (an HDD at 53 °C is over its limit
 while an NVMe drive at 60 °C is fine). Computing it server-side keeps one comparison for UI and alerts.
+
+## D-64 Security updates set NEEDRESTART_MODE=l, and results show each command's environment
+`apply_security_updates` runs apt with `DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C`, and every
+"would run" line, result and audit entry shows that environment before the command. Result messages are capped at
+the server's 1000 characters, and the full command lines also go into the audit entry. Reason: on Ubuntu 22.04
+and later dpkg runs needrestart after upgrades, and in non-interactive mode it may restart services itself,
+including docker and containerd, which takes every container down; list mode only reports them, and restarts stay
+a decision for a quiet time. Showing the environment lets the dry-run prove it before a real run, and a long
+package list must not make the server drop the result. Agent version 0.2.1.

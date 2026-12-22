@@ -11,6 +11,7 @@ import (
 	"math"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"teraops/agent/internal/config"
 	"teraops/agent/internal/execx"
@@ -31,7 +32,12 @@ type Step struct {
 }
 
 // Line renders the step as a command line for logs and results.
-func (s Step) Line() string { return strings.TrimSpace(s.Name + " " + strings.Join(s.Args, " ")) }
+// Line renders the step like a shell command, with its extra environment first, so "would run" results and the
+// audit log show exactly what a real run would execute.
+func (s Step) Line() string {
+	parts := append(append(append([]string{}, s.Env...), s.Name), s.Args...)
+	return strings.TrimSpace(strings.Join(parts, " "))
+}
 
 // Executor runs actions for one device.
 type Executor struct {
@@ -103,14 +109,14 @@ func (e *Executor) Execute(ctx context.Context, cmd protocol.Command) (protocol.
 			e.Log.Info("dry-run: would run", "action", cmd.Action, "command", l)
 		}
 		res.Status = "succeeded"
-		res.Message = "would run: " + strings.Join(lines, " ; ")
+		res.Message = CapMessage("would run: " + strings.Join(lines, " ; "))
 		res.Details = map[string]any{"commands": lines}
 		return res, nil
 	}
 	outputs, failed := e.run(ctx, plan)
 	res.Details = map[string]any{"commands": lines, "steps": outputs}
 	if failed != "" {
-		res.Status, res.Message = "failed", failed
+		res.Status, res.Message = "failed", CapMessage(failed)
 		return res, nil
 	}
 	res.Status, res.Message = "succeeded", "done"
@@ -276,7 +282,10 @@ func (e *Executor) reducePlan(ctx context.Context, params map[string]any) ([]Ste
 	return steps, nil, nil
 }
 
-var aptEnv = []string{"DEBIAN_FRONTEND=noninteractive", "LC_ALL=C"}
+// aptEnv is added to the agent's environment for every apt-get step. NEEDRESTART_MODE=l makes needrestart (run by
+// dpkg after upgrades on Ubuntu 22.04 and later) only list what needs a restart: in non-interactive mode it would
+// otherwise restart services itself, including docker and containerd, taking every container down (D-64).
+var aptEnv = []string{"DEBIAN_FRONTEND=noninteractive", "NEEDRESTART_MODE=l", "LC_ALL=C"}
 
 func (e *Executor) updatesPlan(ctx context.Context) ([]Step, *Step, error) {
 	rep := e.Updates.Check(ctx)
@@ -295,6 +304,23 @@ func (e *Executor) updatesPlan(ctx context.Context) ([]Step, *Step, error) {
 	steps = append(steps, Step{Description: "install security updates", Name: "apt-get", Args: args, Env: aptEnv,
 		Timeout: 30 * time.Minute})
 	return steps, nil, nil
+}
+
+// MaxMessage is the longest result message the server accepts; a longer result would be dropped whole.
+const MaxMessage = 1000
+
+// CapMessage shortens a result message to MaxMessage. The full command lines stay in Details["commands"], which
+// the server keeps with the command and in the audit log.
+func CapMessage(s string) string {
+	if len(s) <= MaxMessage {
+		return s
+	}
+	const note = " … (shortened; full commands in the command details)"
+	cut := MaxMessage - len(note)
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + note
 }
 
 func tail(s string, n int) string {
