@@ -57,7 +57,10 @@ parameters; passwords, codes and tokens are redacted.
 
 `/setup` works only when the request comes from the machine running the stack: the `Host` is `localhost`,
 the client address is loopback or the Docker gateway, and there is no `CF-Connecting-IP` or Tailscale header.
-After the first account exists, setup is closed for good.
+The account is stored as soon as the username and password are accepted, but it cannot sign in until its
+first TOTP code is confirmed (30 minutes to do so). Until then `/setup`, under the same local-only rules, can
+restart the enrolment with a new secret (audited); there is nothing to protect yet because the account was never
+usable (D-62). After the first account confirms its code, setup is closed for good.
 
 ### Client addresses
 

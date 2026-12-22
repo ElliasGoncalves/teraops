@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .. import audit
+from ..db import now
 from ..deps import get_db, settings_of
 from ..envelope import ApiError, new_id, ok
 from ..models import User
@@ -38,6 +39,7 @@ async def create_test_admin(body: TestAdminIn, request: Request, db: AsyncSessio
         username=body.username,
         password_hash=crypto.hash_password(body.password),
         totp_secret_enc=crypto.encrypt(settings.secret_key, secret, "totp"),
+        totp_confirmed_at=now(),
         role="admin",
     )
     db.add(user)

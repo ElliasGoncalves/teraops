@@ -8,6 +8,10 @@ import type { User } from "../types";
 interface Status {
   setup_required: boolean;
   allowed_here: boolean;
+  /** An admin account exists but its TOTP was never confirmed (interrupted or expired enrolment). */
+  enrolment_pending?: boolean;
+  pending_username?: string | null;
+  enrolment_expired?: boolean | null;
 }
 
 /** The browser's IANA time zone, or UTC when it cannot be read. */
@@ -23,6 +27,7 @@ interface Start {
   enrolment_token: string;
   totp_secret: string;
   otpauth_uri: string;
+  expires_at?: string;
 }
 
 /** First run: create the admin, enrol TOTP, show the recovery codes once. */
@@ -44,8 +49,16 @@ export function Setup() {
   const [busy, setBusy] = useState(false);
   const [pendingUser, setPendingUser] = useState<User | null>(null);
 
+  const [restart, setRestart] = useState(false);
+
   useEffect(() => {
-    api.get<Status>("/v1/setup/status").then(setStatus).catch((e) => setError(e.message));
+    api.get<Status>("/v1/setup/status").then((st) => {
+      setStatus(st);
+      if (st.enrolment_pending) {
+        setRestart(true);
+        if (st.pending_username) setUsername(st.pending_username);
+      }
+    }).catch((e) => setError(e.message));
   }, []);
 
   useEffect(() => {
@@ -61,7 +74,9 @@ export function Setup() {
     }
     setBusy(true);
     try {
-      setStart(await api.post<Start>("/v1/setup/start", { username: username.trim().toLowerCase(), password }));
+      const path = restart ? "/v1/setup/restart-enrolment" : "/v1/setup/start";
+      setStart(await api.post<Start>(path, { username: username.trim().toLowerCase(), password }));
+      setCode("");
       setStep("totp");
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -82,12 +97,19 @@ export function Setup() {
         timezone: timezone.trim() || "UTC",
       });
       setCodes(data.recovery_codes);
+      setRestart(false);
       setPendingUser(data.user);
       setStep("codes");
       setPassword("");
       setConfirm("");
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      const message = err instanceof Error ? err.message : String(err);
+      // The window passed (or another tab restarted it): go back to the account step to restart it.
+      if (/expired|restarted|no longer exists/i.test(message)) {
+        setRestart(true);
+        setStep("account");
+      }
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -135,7 +157,17 @@ export function Setup() {
 
         {step === "account" && (
           <form onSubmit={submitAccount}>
-            <p className="muted">Create the admin account.</p>
+            {restart ? (
+              <div className="info-box small" role="status" style={{ marginBottom: 12 }}>
+                <strong>Restart 2FA enrolment.</strong> An admin account
+                {status.pending_username ? <> (<code>{status.pending_username}</code>)</> : null} was created but its
+                authenticator code was never confirmed{status.enrolment_expired ? " and the enrolment expired" : ""}.
+                It cannot sign in. Enter the username and password again to get a new QR code; remove the old
+                TeraOps entry from the authenticator app.
+              </div>
+            ) : (
+              <p className="muted">Create the admin account.</p>
+            )}
             <label className="field">
               <span>Username</span>
               <input value={username} onChange={(e) => setUsername(e.target.value)} autoCapitalize="none"
@@ -156,7 +188,9 @@ export function Setup() {
               <input value={timezone} onChange={(e) => setTimezone(e.target.value)} placeholder="UTC" maxLength={64} />
             </label>
             {error && <div className="error-box" role="alert">{error}</div>}
-            <button className="btn primary block" style={{ marginTop: 12 }} disabled={busy}>Continue</button>
+            <button className="btn primary block" style={{ marginTop: 12 }} disabled={busy}>
+              {restart ? "Restart enrolment" : "Continue"}
+            </button>
           </form>
         )}
 
@@ -165,6 +199,8 @@ export function Setup() {
             <p className="muted">
               Scan this code with an authenticator app (for example Aegis, 2FAS or Google Authenticator), then
               enter the 6-digit code it shows.
+              {start.expires_at ? ` This QR code is valid until ${new Date(start.expires_at).toLocaleTimeString()}; if it
+              expires, reload this page to restart the enrolment.` : ""}
             </p>
             <div className="row" style={{ justifyContent: "center", margin: "12px 0" }}>
               <div className="qr">{qr && <img src={qr} alt="QR code for the authenticator app" />}</div>

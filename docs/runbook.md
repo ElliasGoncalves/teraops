@@ -159,6 +159,15 @@ docker compose exec api python -m teraops.cli reset-admin --yes
 This deletes the account (devices, history and audit log are kept). Then run `/setup` again from the server
 (see deploy.md step 3).
 
+### Setup was interrupted before the 2FA code was confirmed
+
+The connection dropped, or the 30-minute enrolment window passed, after the account was created but before the
+first authenticator code was accepted. The account exists but cannot sign in. Open `/setup` again from the
+server (same local-only rules as the first time, deploy.md step 3): it says the enrolment is pending and offers
+**Restart enrolment**, which issues a new QR code (delete the old TeraOps entry in the authenticator app). The
+database does not need to be wiped; `reset-admin` also works but is not needed. Once a code is confirmed, the
+restart is closed for good.
+
 ### Remove all simulated devices
 
 ```sh

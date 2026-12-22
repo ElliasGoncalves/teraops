@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 import pyotp
 from sqlalchemy import select, update
 
-from teraops.models import AuditEntry, StepUpToken
+from teraops.models import AuditEntry, StepUpToken, User
 
 from .conftest import PASSWORD, client_for, csrf_headers, run_setup, step_up
 
@@ -17,7 +17,8 @@ from .conftest import PASSWORD, client_for, csrf_headers, run_setup, step_up
 
 async def test_setup_status_and_flow(client, clock):
     r = await client.get("/v1/setup/status")
-    assert r.json()["data"] == {"setup_required": True, "allowed_here": True}
+    assert r.json()["data"] == {"setup_required": True, "allowed_here": True, "enrolment_pending": False,
+                                "pending_username": None, "enrolment_expired": None}
     data = await run_setup(client, clock)
     assert len(data["recovery_codes"]) == 10
     assert "teraops_session" in client.cookies and "teraops_csrf" in client.cookies
@@ -32,6 +33,117 @@ async def test_setup_status_and_flow(client, clock):
 async def test_setup_only_once(client, clock):
     await run_setup(client, clock)
     r = await client.post("/v1/setup/start", json={"username": "second", "password": PASSWORD})
+    assert r.status_code == 409
+
+
+# --- Resumable TOTP enrolment (D-62) ---
+
+
+async def _expire_enrolment(app) -> None:
+    async with app.state.db.sessionmaker() as db:
+        await db.execute(update(User).values(enrolment_expires_at=datetime.now(UTC) - timedelta(minutes=1)))
+        await db.commit()
+
+
+async def _audit(app, action: str) -> list[AuditEntry]:
+    async with app.state.db.sessionmaker() as db:
+        return list((await db.scalars(select(AuditEntry).where(AuditEntry.action == action))).all())
+
+
+async def test_enrolment_window_is_30_minutes(client):
+    r = await client.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})
+    assert r.status_code == 200
+    data = r.json()["data"]
+    assert data["expires_in"] == 1800
+    left = datetime.fromisoformat(data["expires_at"].replace("Z", "+00:00")) - datetime.now(UTC)
+    assert timedelta(minutes=29) < left <= timedelta(minutes=30)
+
+
+async def test_expired_enrolment_can_be_restarted(app, client, clock):
+    first = (await client.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})).json()["data"]
+    await _expire_enrolment(app)
+    r = await client.post("/v1/setup/complete", json={"enrolment_token": first["enrolment_token"],
+                                                        "totp_code": clock.code(first["totp_secret"])})
+    assert r.status_code == 422 and "expired" in r.json()["error"]["message"]
+    status = (await client.get("/v1/setup/status")).json()["data"]
+    assert status == {"setup_required": True, "allowed_here": True, "enrolment_pending": True,
+                      "pending_username": "admin", "enrolment_expired": True}
+    # Starting over is not refused for good: /start points to the restart, which issues a new secret.
+    r = await client.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})
+    assert r.status_code == 409 and r.json()["error"]["details"][0]["issue"] == "enrolment_pending"
+    r = await client.post("/v1/setup/restart-enrolment", json={"username": "owner", "password": PASSWORD + "x"})
+    assert r.status_code == 200, r.text
+    second = r.json()["data"]
+    assert second["totp_secret"] != first["totp_secret"]
+    # The old token (old secret) can no longer finish the enrolment.
+    r = await client.post("/v1/setup/complete", json={"enrolment_token": first["enrolment_token"],
+                                                        "totp_code": clock.code(first["totp_secret"])})
+    assert r.status_code == 422 and "restarted" in r.json()["error"]["message"]
+    r = await client.post("/v1/setup/complete", json={"enrolment_token": second["enrolment_token"],
+                                                        "totp_code": clock.code(second["totp_secret"])})
+    assert r.status_code == 200, r.text
+    assert r.json()["data"]["user"]["username"] == "owner" and len(r.json()["data"]["recovery_codes"]) == 10
+    assert (await client.get("/v1/setup/status")).json()["data"]["setup_required"] is False
+    [entry] = await _audit(app, "setup_enrolment_restarted")
+    assert entry.details == {"previous_username": "admin", "previous_expired": True}
+    assert entry.ip == "127.0.0.1"
+    # The new password works for a normal login.
+    async with client_for(app) as c:
+        r = await c.post("/v1/auth/login", json={"username": "owner", "password": PASSWORD + "x",
+                                                  "totp_code": clock.code(second["totp_secret"])})
+        assert r.status_code == 200
+
+
+async def test_interrupted_enrolment_restarts_before_expiry(app, client, clock):
+    await client.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})
+    r = await client.post("/v1/setup/restart-enrolment", json={"username": "admin", "password": PASSWORD})
+    assert r.status_code == 200
+    [entry] = await _audit(app, "setup_enrolment_restarted")
+    assert entry.details["previous_expired"] is False
+
+
+async def test_unconfirmed_account_cannot_log_in(app, client, clock):
+    start = (await client.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})).json()["data"]
+    async with client_for(app) as c:
+        r = await c.post("/v1/auth/login", json={"username": "admin", "password": PASSWORD,
+                                                  "totp_code": clock.code(start["totp_secret"])})
+        assert r.status_code == 401
+        assert "teraops_session" not in c.cookies
+    failures = [e for e in await _audit(app, "login") if e.result == "failure"]
+    assert failures[-1].details == {"reason": "enrolment_not_confirmed"}
+
+
+async def test_restart_refused_from_non_local_address(app, client):
+    await client.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})
+    await _expire_enrolment(app)
+    async with client_for(app, ip="203.0.113.7") as c:
+        r = await c.post("/v1/setup/restart-enrolment", json={"username": "admin", "password": PASSWORD})
+        assert r.status_code == 403
+    async with client_for(app, host="ops.example.com") as c:
+        r = await c.post("/v1/setup/restart-enrolment", json={"username": "admin", "password": PASSWORD})
+        assert r.status_code == 403
+    r = await client.post("/v1/setup/restart-enrolment", json={"username": "admin", "password": PASSWORD},
+                          headers={"CF-Connecting-IP": "198.51.100.1"})
+    assert r.status_code == 403
+    assert await _audit(app, "setup_enrolment_restarted") == []
+
+
+async def test_confirmed_account_cannot_use_restart(app, client, clock):
+    admin = await run_setup(client, clock)
+    r = await client.post("/v1/setup/restart-enrolment", json={"username": "admin", "password": PASSWORD})
+    assert r.status_code == 409
+    status = (await client.get("/v1/setup/status")).json()["data"]
+    assert status["setup_required"] is False and status["enrolment_pending"] is False
+    assert await _audit(app, "setup_enrolment_restarted") == []
+    # The confirmed account and its secret are untouched.
+    async with client_for(app) as c:
+        r = await c.post("/v1/auth/login", json={"username": "admin", "password": PASSWORD,
+                                                  "totp_code": clock.code(admin["totp_secret"])})
+        assert r.status_code == 200
+
+
+async def test_restart_without_pending_enrolment_is_refused(client):
+    r = await client.post("/v1/setup/restart-enrolment", json={"username": "admin", "password": PASSWORD})
     assert r.status_code == 409
 
 

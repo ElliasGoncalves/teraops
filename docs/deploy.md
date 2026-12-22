@@ -79,7 +79,8 @@ ssh -L 7950:127.0.0.1:7950 <user>@<SERVER_HOST>
 ```
 
 then open `http://localhost:7950/setup`, create the admin, scan the QR code with an authenticator app and store
-the recovery codes offline. Do this right after the first start, before adding the override from step 2: once an
+the recovery codes offline. The QR code is valid for 30 minutes; if the tunnel drops or the time runs out, open
+`/setup` again and choose **Restart enrolment** (the account cannot sign in until a code is confirmed). Do this right after the first start, before adding the override from step 2: once an
 admin exists, setup is closed for good.
 
 If the page answers **400 Request Header Or Cookie Too Large**, the browser is sending too many cookies that

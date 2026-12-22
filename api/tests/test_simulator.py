@@ -10,7 +10,7 @@ from teraops.db import Database
 from teraops.main import create_app
 from teraops.models import Alert, AuditEntry, Device, EnergyDaily
 
-from .conftest import client_for, csrf_headers, make_settings, run_setup, step_up
+from .conftest import PASSWORD, client_for, csrf_headers, make_settings, run_setup, step_up
 
 SIM = {"Authorization": "Bearer sim-test-token-0123456789"}
 
@@ -91,12 +91,25 @@ async def test_cli_reset_admin_reopens_setup(sim_app, clock):
         await run_setup(c, clock)
         assert (await c.get("/v1/setup/status")).json()["data"]["setup_required"] is False
         sim_id = await pair_simulated(c)
-    assert await cli._reset_admin(sim_app.state.settings.database_url) == 1
+    assert await cli._reset_admin(sim_app.state.settings.database_url) == (1, 0)
     async with client_for(sim_app) as c:
         assert (await c.get("/v1/setup/status")).json()["data"]["setup_required"] is True
         assert (await c.get("/v1/auth/me")).status_code == 401
     async with sim_app.state.db.sessionmaker() as db:
         assert await db.get(Device, sim_id) is not None  # devices are kept
+
+
+async def test_cli_reset_admin_covers_an_unconfirmed_enrolment(sim_app):
+    async with client_for(sim_app) as c:
+        r = await c.post("/v1/setup/start", json={"username": "admin", "password": PASSWORD})
+        assert r.status_code == 200
+    assert await cli._reset_admin(sim_app.state.settings.database_url) == (1, 1)
+    async with client_for(sim_app) as c:
+        status = (await c.get("/v1/setup/status")).json()["data"]
+        assert status["setup_required"] is True and status["enrolment_pending"] is False
+    async with sim_app.state.db.sessionmaker() as db:
+        entry = await db.scalar(select(AuditEntry).where(AuditEntry.action == "admin_reset"))
+        assert entry.details == {"users_removed": 1, "pending_enrolments_removed": 1}
 
 
 def test_cli_reset_admin_needs_confirmation(capsys):

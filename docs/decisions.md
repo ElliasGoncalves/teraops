@@ -337,3 +337,13 @@ successful same-origin responses (never a redirect), under a new cache name. Rea
 Access guards the whole hostname; browsers fetch the manifest without cookies by default, so Access answered with
 its login redirect and Android refused to install the app, and a service worker that cached any response could
 store that redirect as the offline shell or an icon. Bypass rules for static files become optional.
+
+## D-62 Setup stores the admin as pending until the first TOTP code is confirmed
+`/v1/setup/start` creates the account with `totp_confirmed_at` empty and a 30-minute enrolment window (was 15
+minutes, held only in the browser). Such an account cannot log in. While no account has confirmed TOTP, `/setup`
+offers to restart the enrolment: a new secret and window, and the username and password chosen again; the old
+enrolment token is refused. The restart is gated exactly like the first setup (D-12: local host, local address,
+no tunnel headers) and is audited (`setup_enrolment_restarted`). `reset-admin` also removes a pending account.
+Reason: in production the SSH tunnel dropped during enrolment and the only way out was wiping the database; an
+account that never confirmed a code has never been usable, so letting the local operator restart it gives away
+nothing that first-run setup does not.

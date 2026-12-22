@@ -132,6 +132,12 @@ async def login(body: LoginIn, request: Request, db: AsyncSession = Depends(get_
         await audit.record(db, action="login", result="failure", actor_id=user.id, actor_name=username, ip=ip,
                            details={"reason": "invalid_credentials"})
         raise ApiError("UNAUTHENTICATED", "Invalid username, password or code")
+    if user.totp_confirmed_at is None:
+        # Setup created the account but its first TOTP code was never confirmed (D-62): finish setup first.
+        ratelimit.login_user.hit(username)
+        await audit.record(db, action="login", result="failure", actor_id=user.id, actor_name=username, ip=ip,
+                           details={"reason": "enrolment_not_confirmed"})
+        raise ApiError("UNAUTHENTICATED", "Invalid username, password or code")
     if not body.totp_code and not body.recovery_code:
         raise ApiError("TOTP_REQUIRED")
     factor = await verify_second_factor(db, settings, user, body.totp_code, body.recovery_code)

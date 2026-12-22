@@ -29,8 +29,12 @@ async def _remove_simulated(database_url: str) -> int:
         await database.dispose()
 
 
-async def _reset_admin(database_url: str) -> int:
-    """Delete the admin account(s) with their sessions, recovery codes and push subscriptions; setup reopens."""
+async def _reset_admin(database_url: str) -> tuple[int, int]:
+    """Delete the admin account(s) with their sessions, recovery codes and push subscriptions; setup reopens.
+
+    Covers both a lost second factor and an enrolment that was never confirmed (D-62). Returns
+    (accounts removed, of which pending enrolments).
+    """
     from sqlalchemy import delete, func, select
 
     from .models import PushSubscription, RecoveryCode, Session, StepUpToken, User
@@ -39,12 +43,16 @@ async def _reset_admin(database_url: str) -> int:
     try:
         async with database.sessionmaker() as db:
             count = await db.scalar(select(func.count()).select_from(User)) or 0
+            pending = await db.scalar(
+                select(func.count()).select_from(User).where(User.totp_confirmed_at.is_(None))
+            ) or 0
             for model in (StepUpToken, Session, RecoveryCode, PushSubscription, User):
                 await db.execute(delete(model))
             await audit.record(db, action="admin_reset", result="success", actor_type="cli", actor_name="cli",
-                               details={"users_removed": count}, commit=False)
+                               details={"users_removed": count, "pending_enrolments_removed": pending},
+                               commit=False)
             await db.commit()
-        return count
+        return count, pending
     finally:
         await database.dispose()
 
@@ -53,7 +61,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="teraops.cli", description="TeraOps maintenance commands")
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("remove-simulated", help="Delete every simulated device, its energy rows and alerts")
-    reset = sub.add_parser("reset-admin", help="Delete the admin account so /setup can run again (lost 2FA)")
+    reset = sub.add_parser("reset-admin", help="Delete the admin account so /setup can run again (lost 2FA, "
+                                               "or a 2FA enrolment that was never confirmed)")
     reset.add_argument("--yes", action="store_true", help="confirm")
     args = parser.parse_args(argv)
     if args.command == "remove-simulated":
@@ -64,9 +73,11 @@ def main(argv: list[str] | None = None) -> int:
         if not args.yes:
             print("This deletes the admin account, its sessions and recovery codes. Devices, history and the audit")
             print("log are kept. Run again with --yes, then open http://localhost:7950/setup on the server.")
+            print("An interrupted 2FA enrolment does not need this: /setup offers to restart it.")
             return 1
-        removed = asyncio.run(_reset_admin(get_settings().database_url))
-        print(f"Removed {removed} account(s). Setup is open again at http://localhost:7950/setup (local only).")
+        removed, pending = asyncio.run(_reset_admin(get_settings().database_url))
+        note = f" ({pending} with a 2FA enrolment that was never confirmed)" if pending else ""
+        print(f"Removed {removed} account(s){note}. Setup is open again at http://localhost:7950/setup (local only).")
     return 0
 
 

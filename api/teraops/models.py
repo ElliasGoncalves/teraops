@@ -22,6 +22,10 @@ class User(Base):
     totp_last_counter: Mapped[int] = mapped_column(Integer, default=0)
     role: Mapped[str] = mapped_column(String(20), default="admin")
     disabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Null until the first TOTP code is confirmed during setup; such an account cannot log in (D-62).
+    totp_confirmed_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
+    # End of the setup enrolment window while TOTP is unconfirmed; null afterwards.
+    enrolment_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime, default=now, onupdate=now)
 

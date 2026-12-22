@@ -52,9 +52,10 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | Method | Path | Auth | Purpose |
 |---|---|---|---|
 | GET | `/health`, `/v1/health` | none | Liveness and database status |
-| GET | `/v1/setup/status` | none | `setup_required`, `allowed_here` |
-| POST | `/v1/setup/start` | local only | Validate username/password, return TOTP secret and enrolment token |
-| POST | `/v1/setup/complete` | local only | Verify TOTP, create admin, return recovery codes once, sign in. Optional `timezone` (the browser's IANA zone) becomes the energy timezone; invalid or missing means UTC |
+| GET | `/v1/setup/status` | none | `setup_required` (no account has confirmed TOTP), `allowed_here`, `enrolment_pending`, `pending_username`, `enrolment_expired` |
+| POST | `/v1/setup/start` | local only | Store the admin as pending (cannot log in yet) and return the TOTP secret, enrolment token, `expires_in` (1800 s) and `expires_at`. 409 with issue `enrolment_pending` if a pending account exists |
+| POST | `/v1/setup/restart-enrolment` | local only | Only while the account is pending: replace its username, password and TOTP secret and start a new 30-minute window (audited as `setup_enrolment_restarted`). 409 once TOTP is confirmed or when nothing is pending |
+| POST | `/v1/setup/complete` | local only | Verify the first TOTP code for the newest enrolment, confirm the admin, return recovery codes once, sign in. Optional `timezone` (the browser's IANA zone) becomes the energy timezone; invalid or missing means UTC |
 
 ### Auth
 
