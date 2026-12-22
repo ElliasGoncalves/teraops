@@ -1,7 +1,8 @@
 # TeraOps build report
 
 Status: all 13 build blocks done (0 to 12), plus fix-up round 1 (blocks 13 to 17), fix-up round 2 (blocks 18
-and 19) and round 3 (blocks 20 to 22: deployment fixes and per-physical-disk monitoring). Every block ended with green tests and its own commit. This report covers
+and 19), round 3 (blocks 20 to 22: deployment fixes and per-physical-disk monitoring) and round 4 (blocks 23 to
+25: fixes from the production deploy behind Cloudflare Access). Every block ended with green tests and its own commit. This report covers
 what was built, how to run it, the test results, the main decisions, and what is left to do by hand.
 
 ## What was built
@@ -14,7 +15,7 @@ what was built, how to run it, the test results, the main decisions, and what is
 | Infrastructure | Compose project `teraops` with health checks and `restart: unless-stopped`: Postgres, Prometheus (30 days, 18 alert rules), Alertmanager and the web proxy, plus Grafana behind the `grafana` profile. Ports: web `127.0.0.1:7950`, API `127.0.0.1:7951`, Grafana `127.0.0.1:7952` (profile only) |
 | `simulator/` | Dev-only devices speaking the real agent protocol: gpu-server (mirrors the real host: i5-10400, 32 GB, 1 TB + 2 TB SSD, GPUs 0-4 = GTX 1660 SUPER 80 W, RTX 3070 110 W, GTX 1660 SUPER 80 W, RTX 3070 110 W, RTX 3070 110 W, with service labels), backup-server (250 GB SATA SSD + 8 TB HDD with a slowly rising CRC count), trading-pc, notebook-1 and notebook-2, plus mock HiveOS rigs rig-1 and rig-2. All are flagged simulated, answer every command in dry-run, are off unless `SIMULATOR_ENABLED=true`, and can be removed with one command |
 | `scripts/` | `gen-secrets` (PowerShell and sh), `build-agent`, `go` (Go in Docker), `smoke-test.ps1`, `make-icons.py` |
-| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (60 entries) |
+| `docs/` | `api.md`, `agent.md`, `security.md`, `deploy.md`, `runbook.md`, `roadmap.md`, `decisions.md` (63 entries) |
 
 ## How to run it
 
@@ -33,20 +34,22 @@ The main stack is running on this desktop right now with an empty database (no a
 
 | Suite | Count | Result | How to run |
 |---|---|---|---|
-| API (pytest) | 171 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
-| Web (vitest) | 57 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
+| API (pytest) | 181 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
+| Web (vitest) | 64 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
 | Go agent | 58 | all pass, 0 skipped | `scripts\go.ps1 test ./...` |
 | Simulator | 18 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
 | Alert rules (promtool) | 8 disk rules | check and unit tests pass | `promtool check rules` and `promtool test rules prometheus/tests/disks_test.yml` |
-| End to end | 27 checks | 27 pass | `scripts\smoke-test.ps1` (about 3 minutes) |
+| End to end | 28 checks | 28 pass | `scripts\smoke-test.ps1` (about 3 minutes) |
 
-Counts are after round 3 (2026-12-21). Round 2 ended at API 150, web 48, Go 39, simulator 15 and 21 smoke
+Counts are after round 4 (2026-12-22). Round 3 ended at API 171, web 57, Go 58, simulator 18 and 27 smoke
+checks; round 2 at API 150, web 48, Go 39, simulator 15 and 21 smoke
 checks; the first build at API 119, web 22, Go 38, simulator 11 and 19 smoke checks.
 
 The smoke test runs on its own throw-away stack (project `teraops-smoke`, ports 17950/17951) and checks these
 things end to end:
 
-1. Stack health, and that API docs are off in production.
+1. Stack health, that API docs are off in production, and that the manifest link asks for credentials and the
+   manifest is served as `application/manifest+json`.
 2. A test admin created through the API test helper.
 3. Login with password + TOTP, and rejection of a wrong password.
 4. Simulated devices pairing, their GPU metrics arriving in history through Prometheus, and the GPU service
@@ -152,9 +155,30 @@ On each Linux host running agent 0.2.0:
    `/usr/local/bin/teraops-agent`, then `sudo systemctl restart teraops-agent`. `agent.yaml` needs no change
    (`disks:` defaults to enabled); `dry_run` stays as it is.
 
+## Round 4 (2026-12-22)
+
+TeraOps runs in production behind Cloudflare Access and is installed as a PWA on Android with push working. This
+round fixes what that deploy found.
+
+| Block | Change |
+|---|---|
+| 23 | **PWA behind an authenticating proxy.** The manifest link now has `crossorigin="use-credentials"`: without it the browser fetched the manifest without cookies, Access answered with its login redirect and Android said "This app cannot be installed". nginx now serves the manifest as `application/manifest+json` (it was `application/octet-stream`), and the manifest has an explicit `id`. Every file the page and manifest reference is same-origin, and the service worker is registered from `/sw.js` with scope `/`. The service worker no longer caches redirected or failed responses: before, an expired Access session could have been stored as the offline shell or as an icon (new cache name `teraops-shell-v2` drops old caches). A test builds the app and checks the built `index.html`, the manifest and the service worker. New deploy.md section "Behind an authenticating proxy": application session length, WebSockets, no rule on `/v1`, optional static bypass (D-61). |
+| 24 | **TOTP enrolment that can be resumed.** `/setup/start` now stores the admin as pending (TOTP not confirmed) with a 30-minute window instead of 15 minutes held only in the browser. A pending account cannot log in. While no account has confirmed TOTP, `/setup` offers **Restart enrolment** (new `POST /v1/setup/restart-enrolment`): a new secret and window, username and password chosen again, the old token refused, audited as `setup_enrolment_restarted`, and only under the D-12 local-only rules. `reset-admin` reports and removes pending accounts too. Migration 0004 marks existing accounts as confirmed (D-62). |
+| 25 | **Disk temperature colours from Settings.** The API compares each disk's temperature with the saved thresholds for its type (`temp_warning_c`, `temp_critical_c`, `temperature_level`) and gives the device card `disk_temperature_level`, the worst level over all disks. The disk cards and the overview card use these instead of built-in defaults (D-63). Both round 3 known issues are removed from this report. |
+
+### Server-side steps for round 4
+
+- Rebuild and restart: `git pull && docker compose up -d --build` (the web image for blocks 23 and 25, and the API
+  image for migration 0004 and blocks 24-25; migrations run on start).
+- On the phone, open the site once in the browser so the new service worker (cache `teraops-shell-v2`) takes
+  over, then reopen the installed app.
+- Optional: delete the "TeraOps PWA files" bypass application in Cloudflare Access after checking that installing
+  the app works without it.
+- Agents need nothing.
+
 ## Key decisions
 
-All 60 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
+All 63 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
 
 - **Toolchains in Docker:** nothing was installed globally; Go always runs in `golang:1.26.12-bookworm` (D-01, D-20).
 - **API style:** ClassOne API conventions with a `{"data": ...}` envelope and prefixed ids (D-02, D-04).
@@ -174,9 +198,6 @@ All 60 are in [docs/decisions.md](docs/decisions.md). The ones that matter most 
 
 ## Known issues
 
-- Physical disk monitoring is Linux only (D-57); Windows devices keep per-volume usage.
-- Disk temperature colours on the overview card use the HDD limits (the strictest); the device page colours each
-  disk by its own type's defaults, not by edited Settings values.
 - Agent traffic on the LAN is plain HTTP/WebSocket. Commands are signed, but device tokens are not encrypted in
   transit. Use Tailscale for anything outside the LAN ([security.md](docs/security.md)).
 - Rate limits are in memory, so they reset when the API restarts.
@@ -265,9 +286,13 @@ in the Docker volumes unless you add `-v`.
 
 ## Commits
 
-Newest first; the commit that updates this report for round 3 sits on top of these.
+Newest first; the commit that updates this report for round 4 sits on top of these.
 
 ```
+4825214 Colour disk temperatures by the thresholds saved in Settings for each disk type, computed by the API
+18e4c07 Make TOTP enrolment resumable: store the admin as pending, 30-minute window, local-only restart with a new secret, no login until confirmed, reset-admin covers it
+b1e0f61 Install the PWA behind an authenticating proxy: fetch the manifest with credentials, serve it as a manifest, never cache redirects in the service worker, document proxy settings
+02ba903 Update report and progress for round 3
 2d70646 Physical disks in API, alerts and UI: disk inventory and SMART per device, per-disk metrics and alert rules, Disks section with history and top disk users, simulator disks, agent 0.2.0
 bcfc0c5 Agent: physical disk monitor with stable IDs, mount mapping, temperature, SMART without waking disks, live I/O and top disk users
 0887393 Make shell scripts POSIX sh so they run under dash, build the agent with -buildvcs=false so it works under sudo

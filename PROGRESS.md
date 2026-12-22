@@ -27,6 +27,9 @@ Status of the TeraOps build, block by block. Update after every block.
 | 20 | Round 3: deployment fixes (POSIX sh scripts, agent build under sudo) | done |
 | 21 | Round 3: agent physical disk collector | done |
 | 22 | Round 3: disks in API, alerts and UI | done |
+| 23 | Round 4: PWA behind an authenticating proxy | done |
+| 24 | Round 4: TOTP enrolment that can be resumed | done |
+| 25 | Round 4: disk temperature colours from Settings | done |
 
 ## Preflight results (Block 0)
 
@@ -36,10 +39,10 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Round 3 (blocks 20-22) is done: all suites and the smoke test pass (API 171, web 57, Go 58, simulator 18,
-promtool disk rule tests, smoke 27/27). The check of example addresses in early commits was accepted (D-53).
-Next on the hosts: install smartmontools, load drivetemp and upgrade the agents to 0.2.0 (REPORT.md, Round 3,
-Server requirements). Agents stay dry-run. Nothing has been pushed and there is no remote.
+Round 4 (blocks 23-25) is done: all suites and the smoke test pass (API 181, web 64, Go 58, simulator 18,
+promtool disk rule tests, smoke 28/28). Server side: rebuild the images (`docker compose up -d --build`, migration
+0004 runs on start); optionally delete the "TeraOps PWA files" bypass app in Cloudflare Access after an install
+test without it. Agents stay dry-run. Nothing has been pushed by this round.
 
 ## Known issues
 
