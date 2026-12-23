@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import type { Device } from "../types";
 import { ago, celsius, hashrate, percent, tempLevel, watts } from "../format";
 import { OnlineBadge, SimulatedBadge } from "./Badges";
+import { GpuDots } from "./GpuStatus";
 
 const TYPE_LABEL: Record<Device["device_type"], string> = {
   server: "Server",
@@ -10,8 +11,8 @@ const TYPE_LABEL: Record<Device["device_type"], string> = {
   rig: "Mining rig",
 };
 
-function Temp({ value }: { value: number | null | undefined }) {
-  const level = tempLevel(value);
+function Temp({ value, warn, crit }: { value: number | null | undefined; warn?: number; crit?: number }) {
+  const level = tempLevel(value, warn, crit);
   return <span className={level === "ok" ? "" : `t-${level}`}>{celsius(value)}{level === "critical" ? " ▲" : ""}</span>;
 }
 
@@ -46,7 +47,9 @@ export function DeviceCard({ device }: { device: Device }) {
         )}
         <div className="stat">
           <div className="k">{s.gpu_count > 0 ? `GPU max (${s.gpu_count})` : "CPU temp"}</div>
-          <div className="v"><Temp value={s.gpu_count > 0 ? s.gpu_max_temperature_c : s.cpu_temperature_c} /></div>
+          <div className="v">{s.gpu_count > 0
+            ? <Temp value={s.gpu_max_temperature_c} warn={s.gpu_temp_warning_c} crit={s.gpu_temp_critical_c} />
+            : <Temp value={s.cpu_temperature_c} />}</div>
         </div>
         <div className="stat"><div className="k">Power</div><div className="v">{watts(s.power_w)}</div></div>
         {!isRig && (
@@ -63,6 +66,7 @@ export function DeviceCard({ device }: { device: Device }) {
           </>
         )}
       </div>
+      {s.gpus && s.gpus.length > 0 && <GpuDots gpus={s.gpus} />}
       <div className="row chips">
         {device.active_alerts > 0 && (
           <span className="badge critical"><span aria-hidden="true">▲</span>{device.active_alerts} alert{device.active_alerts > 1 ? "s" : ""}</span>

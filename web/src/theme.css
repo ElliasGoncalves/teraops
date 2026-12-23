@@ -292,6 +292,17 @@ pre.cmd {
 .bar > span { display: block; height: 100%; background: var(--accent); border-radius: 3px; }
 .bar.warning > span { background: var(--warning); }
 .bar.critical > span { background: var(--critical); }
+.gpu-dots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.gpu-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle;
+  position: relative; flex: none; }
+.gpu-dot.gpu-idle { border: 2px solid var(--text-secondary); }
+.gpu-dot.gpu-unknown { border: 2px dashed var(--text-muted); }
+.gpu-dot.gpu-working { background: var(--good); }
+.gpu-dot.gpu-warning { background: var(--warning); }
+.gpu-dot.gpu-critical { background: var(--critical); box-shadow: 0 0 0 2px rgba(220, 60, 61, 0.35); }
+td .gpu-dot { margin-right: 6px; }
+.nowrap { white-space: nowrap; }
+.gpu-busy ul { margin: 6px 0 0; padding-left: 18px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .list-item { padding: 12px 0; border-bottom: 1px solid var(--border); }
 .list-item:last-child { border-bottom: 0; }

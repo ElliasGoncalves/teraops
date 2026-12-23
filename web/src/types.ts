@@ -37,6 +37,34 @@ export interface DeviceSummary {
   disks_unhealthy?: number;
   /** Worst disk temperature level, each disk against its own type's thresholds from Settings. */
   disk_temperature_level?: "ok" | "warning" | "critical";
+  /** GPU temperature limits from Settings. */
+  gpu_temp_warning_c?: number;
+  gpu_temp_critical_c?: number;
+  /** One entry per GPU with its state, for status dots. */
+  gpus?: GpuStatus[];
+}
+
+/** idle: utilization ≤ 5 %; working: above; warning / critical: above the Settings temperature limits. */
+export type GpuState = "idle" | "working" | "warning" | "critical" | "unknown";
+
+export interface GpuStatus {
+  index: number | null;
+  uuid: string;
+  /** Service label, "" when none. */
+  label: string;
+  utilization_percent: number | null;
+  temperature_c: number | null;
+  power_w: number | null;
+  state: GpuState;
+}
+
+/** GET /v1/devices/{id}/gpu-activity */
+export interface GpuActivity {
+  window_seconds: number;
+  busy_above_percent: number;
+  /** history: from the last minute of samples; live: only the latest sample was available. */
+  source: "history" | "live" | "mixed";
+  gpus: (GpuStatus & { max_utilization_percent: number | null; busy: boolean })[];
 }
 
 export interface UpdateItem {

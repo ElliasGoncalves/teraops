@@ -81,6 +81,38 @@ class PromClient:
             raise ApiError("BAD_GATEWAY", "Metrics query failed")
         return body["data"]["result"]
 
+    async def query(self, query: str) -> list[dict[str, Any]]:
+        """Instant query."""
+        try:
+            resp = await self.client.get(f"{self.base_url}/api/v1/query", params={"query": query})
+        except httpx.HTTPError:
+            raise ApiError("SERVICE_UNAVAILABLE", "Metrics store unavailable") from None
+        if resp.status_code != 200:
+            raise ApiError("BAD_GATEWAY", "Metrics query failed")
+        body = resp.json()
+        if body.get("status") != "success":
+            raise ApiError("BAD_GATEWAY", "Metrics query failed")
+        return body["data"]["result"]
+
+
+GPU_ACTIVITY_WINDOW = 60
+
+
+async def gpu_max_utilization(prom: PromClient, device_id: str) -> dict[str, float]:
+    """Highest utilization of each GPU (by UUID) over the last minute."""
+    if not DEVICE_ID.match(device_id):
+        raise ApiError("RESOURCE_NOT_FOUND")
+    result = await prom.query(
+        f'max_over_time(teraops_gpu_utilization_percent{{device_id="{device_id}"}}[{GPU_ACTIVITY_WINDOW}s])'
+    )
+    out: dict[str, float] = {}
+    for item in result:
+        uuid = item.get("metric", {}).get("gpu_uuid")
+        value = item.get("value") or []
+        if uuid and len(value) == 2:
+            out[uuid] = round(float(value[1]), 1)
+    return out
+
 
 async def device_history(
     prom: PromClient, device_id: str, metric: str, range_key: str, disk: str | None = None

@@ -94,6 +94,7 @@ target, in that session. Send it as `X-Step-Up-Token`.
 | GET | `/v1/commands/{id}` | | One command and its result |
 | GET | `/v1/devices/{id}/history?metric=&range=&disk=` | | History from Prometheus (`disk` limits per-disk metrics to one disk ID) |
 | GET | `/v1/devices/{id}/disks` | | Physical disk cards, live top disk users, monitor status |
+| GET | `/v1/devices/{id}/gpu-activity` | | Which GPUs worked in the last minute (for warnings before updates, reboot, shutdown) |
 
 Actions and parameters:
 
@@ -129,6 +130,14 @@ of `{kind: container|process, name, pid, processes, read_bytes_per_s, write_byte
 cards' `summary` adds `disk_count`, `disk_max_temperature_c`, `disk_temperature_level` (the worst level over all
 disks, each against its own type's thresholds) and `disks_unhealthy`. Disks the agent stops
 reporting stay listed with `present: false` and their last SMART values.
+
+GPU status (D-66): `summary` also has `gpu_temp_warning_c` and `gpu_temp_critical_c` (from Settings) and `gpus`,
+one `{index, uuid, label, utilization_percent, temperature_c, power_w, state}` per GPU in the latest sample.
+`state` is `critical` or `warning` when the temperature is strictly above that limit, otherwise `working` above
+5 % utilization, `idle` at or below it, and `unknown` without utilization. `gpu-activity` returns
+`{window_seconds: 60, busy_above_percent: 5, source, gpus}`; each GPU adds `max_utilization_percent` (the highest
+sample in the last minute, from Prometheus) and `busy`. When Prometheus cannot answer, or has no sample for a GPU
+yet, the latest reported utilization decides and `source` is `live` (or `mixed`) instead of `history`.
 
 Command statuses: `pending` (stored), `sent` (delivered to the agent), then one final state: `dry_run` (the
 agent logged "would run: ..."), `succeeded`, `failed`, `rejected` (the agent refused it) or `no_result` (no answer

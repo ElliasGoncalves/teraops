@@ -99,6 +99,8 @@ class SimDevice:
     physical_cores: int | None = None
     # Service label per GPU index, pre-filled once through the simulator-only API (stored by GPU UUID).
     gpu_labels: dict[int, str] = field(default_factory=dict)
+    # What each GPU is doing: "busy" (the default), "idle", or "bursty" (busy for about 6 minutes, then idle).
+    gpu_activity: dict[int, str] = field(default_factory=dict)
     actions: list[str] = field(default_factory=list)
     services: list[tuple[str, str]] = field(default_factory=list)
     updates: list[dict[str, Any]] = field(default_factory=list)
@@ -175,6 +177,7 @@ DEVICES = [
               gpus=[_1660s(0), _3070(1), _1660s(2), _3070(3), _3070(4)],
               cpu_model="Intel(R) Core(TM) i5-10400 CPU @ 2.90GHz", physical_cores=6,
               gpu_labels={0: "Teralink STT", 1: "Tributune worker 2", 2: "spare", 3: "Tributune worker 1", 4: "LLM"},
+              gpu_activity={0: "bursty", 2: "idle", 4: "idle"},
               actions=["set_power_limit", "reduce_all_gpus", "restart_service", "reboot", "shutdown",
                        "apply_security_updates"],
               services=[("ollama", "docker"), ("comfyui", "docker"), ("nvidia-persistenced", "systemd")],
@@ -189,7 +192,8 @@ DEVICES = [
                           ("process", "journald", 0.0, 0.1)]),
     SimDevice("trading-pc", "desktop", "windows", 16, 64, [("C:", 1000, 0.48), ("D:", 2000, 0.35)],
               gpus=[SimGpu(0, "NVIDIA GeForce RTX 3060", 170, 100, 212, 170, 12)],
-              actions=["set_power_limit", "reduce_all_gpus"], updates=WIN_UPDATES, base_load=18),
+              gpu_activity={0: "idle"}, actions=["set_power_limit", "reduce_all_gpus"], updates=WIN_UPDATES,
+              base_load=18),
     SimDevice("notebook-1", "notebook", "windows", 8, 16, [("C:", 512, 0.57)], updates=WIN_UPDATES[:2],
               base_load=12),
     SimDevice("notebook-2", "notebook", "windows", 12, 32, [("C:", 1000, 0.33)], updates=WIN_UPDATES[1:2],
@@ -289,6 +293,13 @@ def disk_users_for(dev: SimDevice, t: float) -> tuple[list[dict[str, Any]], list
     return users[:10], containers
 
 
+def gpu_busy(dev: SimDevice, gpu: SimGpu, t: float) -> bool:
+    activity = dev.gpu_activity.get(gpu.index, "busy")
+    if activity == "bursty":
+        return math.sin(t / 120 + gpu.index) > 0
+    return activity == "busy"
+
+
 def metrics_for(dev: SimDevice, t: float, limits: dict[int, float]) -> dict[str, Any]:
     ctl = control()
     hot = (ctl.get("hot_gpu") or {}).get(dev.name) or {}
@@ -298,9 +309,15 @@ def metrics_for(dev: SimDevice, t: float, limits: dict[int, float]) -> dict[str,
     gpus = []
     for g in dev.gpus:
         limit = limits.get(g.index, g.limit)
-        util = max(0.0, min(100.0, 93 + 4 * math.sin(t / 60 + g.index) + random.uniform(-2, 2)))
-        power = min(limit, limit * (0.92 + 0.06 * util / 100) + random.uniform(-1.5, 1.5))
-        temp = 52 + 14 * power / g.max_limit + 3 * math.sin(t / 180 + g.index) + random.uniform(-0.5, 0.5)
+        if gpu_busy(dev, g, t):
+            util = max(0.0, min(100.0, 93 + 4 * math.sin(t / 60 + g.index) + random.uniform(-2, 2)))
+            power = min(limit, limit * (0.92 + 0.06 * util / 100) + random.uniform(-1.5, 1.5))
+            temp = 52 + 14 * power / g.max_limit + 3 * math.sin(t / 180 + g.index) + random.uniform(-0.5, 0.5)
+        else:
+            # Idle: a few percent at most, a light draw and a cool card.
+            util = round(random.uniform(0, 3), 1)
+            power = g.default_limit * 0.07 + random.uniform(-1, 1)
+            temp = 38 + 2 * math.sin(t / 180 + g.index) + random.uniform(-0.5, 0.5)
         if str(g.index) in hot:
             temp = float(hot[str(g.index)])
         gpus.append({

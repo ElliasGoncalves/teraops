@@ -380,3 +380,15 @@ setuid program. Both were proven by removing one directive at a time under syste
 check exists because `never_upgrade` only stops TeraOps from naming a package: apt can still upgrade a kernel or
 the NVIDIA driver as a dependency, which on a GPU server means a reboot into a driver that may not build. Agent
 version 0.2.2.
+
+## D-66 GPU status is computed by the API, and "busy" means any sample above 5 % in the last minute
+Each GPU gets a state in the device summary: `critical` or `warning` above the Settings temperature limits
+(strictly above, like the alert rules and D-63), else `working` above 5 % utilization and `idle` at or below. The
+overview card and the GPU table draw one dot per GPU (grey ring idle, green working, amber warning, red critical)
+with the state in text for screen readers and a tooltip with utilization, temperature, power and the service
+label. The Apply security updates, Reboot and Shut down dialogs ask `GET /v1/devices/{id}/gpu-activity` when they
+open and name every GPU whose highest utilization in the last minute was above 5 %; they warn and never block.
+Reason: temperature matters more than load, so a hot idle card still shows hot; computing states in the API keeps
+the dots, the GPU table colours and the alerts on the same limits. The peak over a minute rather than the
+average or the latest sample, because jobs such as speech-to-text work in bursts with idle gaps between batches,
+and a warning that fires once too often costs a sentence while one that misses a running job costs the job.

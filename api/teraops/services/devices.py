@@ -23,6 +23,8 @@ log = logging.getLogger("teraops.devices")
 
 AGENT_ONLINE_SECONDS = 45
 RIG_ONLINE_SECONDS = 180
+# A GPU above this utilization counts as working (D-66).
+GPU_BUSY_PERCENT = 5.0
 
 
 def is_online(app: FastAPI, device: Device) -> bool:
@@ -34,9 +36,43 @@ def is_online(app: FastAPI, device: Device) -> bool:
     return app.state.hub.is_connected(device.id) and age < AGENT_ONLINE_SECONDS
 
 
+def gpu_state(gpu: dict[str, Any], thresholds: Thresholds | None = None) -> str:
+    """critical, warning, working, idle or unknown. Temperature wins: strictly above the Settings limits, like the
+    alert rules; otherwise working above GPU_BUSY_PERCENT utilization (D-66)."""
+    t = thresholds or Thresholds()
+    temp = gpu.get("temperature_c")
+    if temp is not None and temp > t.gpu_temp_critical:
+        return "critical"
+    if temp is not None and temp > t.gpu_temp_warning:
+        return "warning"
+    util = gpu.get("utilization_percent")
+    if util is None:
+        return "unknown"
+    return "working" if util > GPU_BUSY_PERCENT else "idle"
+
+
+def gpu_states(device: Device, thresholds: Thresholds | None = None) -> list[dict[str, Any]]:
+    """One entry per GPU in the latest sample, with its service label and state, for status dots."""
+    labels = device.gpu_labels or {}
+    out = []
+    for g in (device.last_metrics or {}).get("gpus") or []:
+        uuid = g.get("uuid") or ""
+        out.append({
+            "index": g.get("index"),
+            "uuid": uuid,
+            "label": labels.get(uuid, ""),
+            "utilization_percent": g.get("utilization_percent"),
+            "temperature_c": g.get("temperature_c"),
+            "power_w": g.get("power_w"),
+            "state": gpu_state(g, thresholds),
+        })
+    return out
+
+
 def summary(device: Device, thresholds: Thresholds | None = None) -> dict[str, Any]:
     m = device.last_metrics or {}
     gpus = m.get("gpus") or []
+    t = thresholds or Thresholds()
     temps = [g["temperature_c"] for g in gpus if g.get("temperature_c") is not None]
     disks = m.get("disks") or []
     rig = m.get("rig") or {}
@@ -47,6 +83,9 @@ def summary(device: Device, thresholds: Thresholds | None = None) -> dict[str, A
         "disk_max_used_percent": max((d["used_percent"] for d in disks), default=None),
         "gpu_count": len(gpus),
         "gpu_max_temperature_c": max(temps, default=None),
+        "gpu_temp_warning_c": t.gpu_temp_warning,
+        "gpu_temp_critical_c": t.gpu_temp_critical,
+        "gpus": gpu_states(device, t),
         "power_w": m.get("power_w"),
         "hashrate_hs": rig.get("hashrate_hs"),
         "uptime_seconds": m.get("uptime_seconds"),

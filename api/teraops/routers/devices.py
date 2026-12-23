@@ -21,7 +21,7 @@ from ..security.crypto import token_hash
 from ..services import devices as svc
 from ..services import disks as disk_svc
 from ..services import settings_store
-from ..services.prom import device_history
+from ..services.prom import GPU_ACTIVITY_WINDOW, device_history, gpu_max_utilization
 
 router = APIRouter(prefix="/v1", tags=["devices"])
 
@@ -354,6 +354,33 @@ async def history(
 ):
     await get_device(db, device_id)
     return ok(await device_history(request.app.state.prom, device_id, metric, range, disk))
+
+
+@router.get("/devices/{device_id}/gpu-activity")
+async def gpu_activity(
+    device_id: str, request: Request, auth: AuthContext = Depends(require_user), db: AsyncSession = Depends(get_db)
+):
+    """Which GPUs worked in the last minute, for the warnings before updates, reboot and shutdown (D-66).
+
+    Busy means utilization above 5 % at any sample in the last minute. When the metrics store cannot answer,
+    or has no sample for a GPU yet, the latest reported utilization decides and `source` says so.
+    """
+    device = await get_device(db, device_id)
+    thresholds = await settings_store.get_section(db, "thresholds")
+    gpus = svc.gpu_states(device, thresholds)
+    try:
+        history = await gpu_max_utilization(request.app.state.prom, device.id)
+    except ApiError:
+        history = {}
+    out = []
+    for g in gpus:
+        peak = history.get(g["uuid"])
+        util = peak if peak is not None else g["utilization_percent"]
+        out.append({**g, "max_utilization_percent": peak,
+                    "busy": util is not None and util > svc.GPU_BUSY_PERCENT})
+    source = "history" if gpus and all(g["uuid"] in history for g in gpus) else "live" if not history else "mixed"
+    return ok({"window_seconds": GPU_ACTIVITY_WINDOW, "busy_above_percent": svc.GPU_BUSY_PERCENT,
+               "source": source, "gpus": out})
 
 
 __all__ = ["router", "create_pairing", "normalize_pairing_code", "DEVICE_TYPES"]

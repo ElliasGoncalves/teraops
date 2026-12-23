@@ -109,6 +109,19 @@ def test_hot_gpu_control(tmp_path):
     assert sim.metrics_for(sim.BY_NAME["gpu-server"], time.time(), {})["gpus"][2]["temperature_c"] < 80
 
 
+def test_gpus_mix_idle_and_busy():
+    dev = sim.BY_NAME["gpu-server"]
+    for t in (0.0, 400.0):  # the bursty GPU is busy at one time and idle at the other
+        utils = [g["utilization_percent"] for g in sim.metrics_for(dev, t, {})["gpus"]]
+        assert utils[1] > 5 and utils[3] > 5, utils
+        assert utils[2] <= 5 and utils[4] <= 5, utils
+    bursty = {sim.metrics_for(dev, t, {})["gpus"][0]["utilization_percent"] > 5 for t in range(0, 800, 40)}
+    assert bursty == {True, False}
+    idle = sim.metrics_for(dev, 0.0, {})["gpus"][2]
+    assert idle["power_w"] < 30 and idle["temperature_c"] < 45
+    assert sim.metrics_for(sim.BY_NAME["trading-pc"], 0.0, {})["gpus"][0]["utilization_percent"] <= 5
+
+
 def test_signed_command_verified_once_and_planned():
     signer = CommandSigner(SEED)
     dev = sim.BY_NAME["gpu-server"]

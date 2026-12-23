@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { api, fieldErrors } from "../api";
 import { usePoll } from "../hooks";
-import type { Command, Device, Gpu } from "../types";
+import type { Command, Device, Gpu, GpuStatus } from "../types";
 import {
   actionLabel, ago, bytes, celsius, dateTime, duration, hashrate, num, percent, rate, tempLevel, usageLevel, watts,
 } from "../format";
@@ -11,6 +11,7 @@ import { CHARTS, HistoryChart, RIG_CHARTS, type Range } from "../components/Hist
 import { DisksSection } from "./DeviceDisks";
 export { gpuLabel } from "../components/HistoryChart";
 import { StepUpDialog } from "../components/StepUpDialog";
+import { BusyGpuWarning, GpuDot } from "../components/GpuStatus";
 import { Modal } from "../components/Modal";
 import type { ActionOutcome } from "../components/CommandResults";
 import { UNTIL_REBOOT } from "../constants";
@@ -25,9 +26,14 @@ interface PendingAction {
   target?: string;
 }
 
-function GpuTable({ gpus, labels, canSetLimit, onSetLimit }: {
-  gpus: Gpu[]; labels: Record<string, string>; canSetLimit: boolean; onSetLimit: (g: Gpu) => void;
+/** Actions that interrupt GPU work: their dialogs warn when a GPU worked in the last minute. */
+const GPU_INTERRUPTING = new Set(["apply_security_updates", "reboot", "shutdown"]);
+
+function GpuTable({ gpus, labels, status, warn, crit, canSetLimit, onSetLimit }: {
+  gpus: Gpu[]; labels: Record<string, string>; status: GpuStatus[]; warn?: number; crit?: number;
+  canSetLimit: boolean; onSetLimit: (g: Gpu) => void;
 }) {
+  const byUuid = new Map(status.map((s) => [s.uuid, s]));
   return (
     <div className="table-wrap">
       <table>
@@ -40,10 +46,14 @@ function GpuTable({ gpus, labels, canSetLimit, onSetLimit }: {
         </thead>
         <tbody>
           {gpus.map((g) => {
-            const level = tempLevel(g.temperature_c);
+            const level = tempLevel(g.temperature_c, warn, crit);
+            const st = byUuid.get(g.uuid) ?? {
+              index: g.index, uuid: g.uuid, label: labels[g.uuid] ?? "", utilization_percent: g.utilization_percent,
+              temperature_c: g.temperature_c, power_w: g.power_w, state: "unknown" as const,
+            };
             return (
               <tr key={g.uuid}>
-                <td>{g.index}</td>
+                <td className="nowrap"><GpuDot gpu={st} detail={false} />{g.index}</td>
                 <td title={g.uuid}>{g.name.replace("NVIDIA GeForce ", "")}</td>
                 <td className={labels[g.uuid] ? "" : "muted"}>{labels[g.uuid] || "—"}</td>
                 <td className={`num ${level === "ok" ? "" : `t-${level}`}`}>{celsius(g.temperature_c)}</td>
@@ -255,7 +265,8 @@ export function DeviceDetail() {
               })}>Reduce all GPUs</button>
             )}
           </div>
-          <GpuTable gpus={gpus} labels={device.gpu_labels ?? {}} canSetLimit={allowed("set_power_limit")} onSetLimit={(g) => {
+          <GpuTable gpus={gpus} labels={device.gpu_labels ?? {}} status={device.summary.gpus ?? []}
+            warn={device.summary.gpu_temp_warning_c} crit={device.summary.gpu_temp_critical_c} canSetLimit={allowed("set_power_limit")} onSetLimit={(g) => {
             setLimitGpu(g);
             setLimitWatts(String(Math.round(g.power_limit_w ?? g.power_default_w ?? 0)));
           }} />
@@ -355,7 +366,7 @@ export function DeviceDetail() {
               {allowed("apply_security_updates") && (
                 <button className="btn" onClick={() => setPending({
                   action: "apply_security_updates", title: "Apply security updates", confirmLabel: "Install security updates",
-                  warning: `Security updates will be installed on ${device.name}. Held packages, the kernel and the NVIDIA driver are never touched. Services may restart.${offlineNote}`,
+                  warning: `Security updates will be installed on ${device.name}. Held packages, the kernel and the NVIDIA driver are never touched, and the agent refuses while kernel or NVIDIA packages are not on hold. Services may restart.${offlineNote}`,
                   danger: true, params: {},
                 })}>Apply security updates</button>
               )}
@@ -416,6 +427,9 @@ export function DeviceDetail() {
             return runAction(token, { ...pending, params });
           }}
         >
+          {GPU_INTERRUPTING.has(pending.action) && gpus.length > 0 && (
+            <BusyGpuWarning deviceId={device.id} action={pending.action} />
+          )}
           {pending.action === "reduce_all_gpus" && (
             <label className="field"><span>Percent of the default limit (50-100)</span>
               <input type="number" min={50} max={100} value={percentValue} onChange={(e) => setPercentValue(e.target.value)} /></label>
