@@ -30,6 +30,8 @@ Status of the TeraOps build, block by block. Update after every block.
 | 23 | Round 4: PWA behind an authenticating proxy | done |
 | 24 | Round 4: TOTP enrolment that can be resumed | done |
 | 25 | Round 4: disk temperature colours from Settings | done |
+| 26 | Round 5: real security updates fixed (unit, pre-flight, hold guard, failure output; agent 0.2.2) | done |
+| 27 | Round 5: GPU activity dots and busy-GPU warnings | done |
 
 ## Preflight results (Block 0)
 
@@ -39,10 +41,10 @@ Status of the TeraOps build, block by block. Update after every block.
 
 ## Next
 
-Round 4 (blocks 23-25) is done: all suites and the smoke test pass (API 181, web 64, Go 58, simulator 18,
-promtool disk rule tests, smoke 28/28). Server side: rebuild the images (`docker compose up -d --build`, migration
-0004 runs on start); optionally delete the "TeraOps PWA files" bypass app in Cloudflare Access after an install
-test without it. Agents stay dry-run. Nothing has been pushed by this round.
+Round 5 (blocks 26-27) is done: all suites and the smoke test pass (API 186, web 79, Go 71, simulator 19,
+promtool disk rule tests, smoke 28/28). Server side: replace the agent unit, install agent 0.2.2, hold the kernel
+and NVIDIA packages, rebuild api and web (REPORT.md, "Server-side steps for round 5"). Agents stay dry-run until
+the dry-run of Apply security updates says "checks passed". Nothing has been pushed by this round.
 
 ## Known issues
 

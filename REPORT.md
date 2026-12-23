@@ -34,14 +34,15 @@ The main stack is running on this desktop right now with an empty database (no a
 
 | Suite | Count | Result | How to run |
 |---|---|---|---|
-| API (pytest) | 181 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
-| Web (vitest) | 64 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
-| Go agent | 58 | all pass, 0 skipped | `scripts\go.ps1 test ./...` |
-| Simulator | 18 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
+| API (pytest) | 186 | all pass, 0 skipped | `cd api; .venv\Scripts\python -m pytest` |
+| Web (vitest) | 79 | all pass, 0 skipped | `cd web; npm test` (also runs inside the image build) |
+| Go agent | 71 | all pass, 1 skipped (the real pre-flight, opt-in) | `scripts\go.ps1 test ./...` |
+| Simulator | 19 | all pass, 0 skipped | `api\.venv\Scripts\python -m pytest simulator/tests` |
 | Alert rules (promtool) | 8 disk rules | check and unit tests pass | `promtool check rules` and `promtool test rules prometheus/tests/disks_test.yml` |
 | End to end | 28 checks | 28 pass | `scripts\smoke-test.ps1` (about 3 minutes) |
 
-Counts are after round 4 (2026-12-22). Round 3 ended at API 171, web 57, Go 58, simulator 18 and 27 smoke
+Counts are after round 5 (2026-12-22). Round 4 ended at API 181, web 64, Go 61, simulator 18 and 28 smoke checks
+(Go 61 includes agent 0.2.1). Round 3 ended at API 171, web 57, Go 58, simulator 18 and 27 smoke
 checks; round 2 at API 150, web 48, Go 39, simulator 15 and 21 smoke
 checks; the first build at API 119, web 22, Go 38, simulator 11 and 19 smoke checks.
 
@@ -177,9 +178,48 @@ round fixes what that deploy found.
   the app works without it.
 - Agents need nothing.
 
+## Round 5 (2026-12-22)
+
+On the GPU server a real **Apply security updates** failed (`E: seteuid 42 failed - seteuid (1: Operation not
+permitted)`, `Sub-process https returned an error code (112)`); dry-runs had been fine.
+
+**Root cause.** The systemd unit shipped in this repo set `User=root` together with `NoNewPrivileges=true`. With an
+explicit `User=` systemd switches user itself and keeps only `CAP_SETPCAP` and `CAP_SYS_ADMIN` as inheritable
+(`CapInh: 0000000000200100`); `NoNewPrivileges` then stops exec from regaining the full set, so the agent ran with
+`CapEff: 000001ffffffff7f`, everything except `CAP_SETUID`. apt switches to its `_apt` user to download, and could
+not. The same unit also set `RestrictSUIDSGID=true`, which would have failed next: dpkg cannot set setuid bits when
+it upgrades `login`, `sudo` or `passwd`. Both were reproduced under real systemd in an Ubuntu 24.04 container
+(the repo's unit gave exactly the production `CapInh`/`CapEff`), removing one directive at a time; removing
+`User=` or `NoNewPrivileges` alone restores `000001ffffffffff`, nothing else does. The agent's Go code and
+dependencies make no capability or setuid calls.
+
+| Block | Change |
+|---|---|
+| 26 | **Real security updates work (agent 0.2.2).** The unit drops `User=root` and `RestrictSUIDSGID=true` and keeps `NoNewPrivileges`, `ProtectHome=read-only`, `PrivateTmp`, `ProtectKernelTunables`, `ProtectControlGroups` and `LockPersonality`; a Go test fails if those directives or other capability limits come back. Before a dry-run or real run the agent checks its capabilities, that it can set a setuid bit, and that every installed kernel metapackage and NVIDIA driver package is on hold, refusing with "kernel/NVIDIA packages are not held — hold them first: sudo apt-mark hold ..." otherwise; the dry-run shows "checks passed: ...". A failed step reports its last 20 output lines within 1000 characters, shown as lines in the action dialog and the Audit log. Update items now carry `protected` next to `held`: the Pending updates table says `held` only for real holds and `protected (not held)` for the rest. apt's `APT::Sandbox::User=root` was not used: it would not fix dpkg (D-65). |
+| 27 | **GPU activity at a glance.** A status dot per GPU on the overview card and in the GPU table: grey ring idle (≤ 5 %), green working, amber at the warning temperature, red critical (temperature limits from Settings, computed by the API), with a tooltip (utilization, temperature, power, service label) and the state in text for screen readers. The Apply security updates, Reboot and Shut down dialogs name GPUs whose utilization peaked above 5 % in the last minute ("GPU 3 · <label> is busy") before the password step; a warning, not a block. New `GET /v1/devices/{id}/gpu-activity`. The simulator mixes busy, idle and bursty GPUs (D-66). |
+
+### Server-side steps for round 5
+
+Run on the GPU server from the repo checkout, after pulling these commits:
+
+1. Build agent 0.2.2 and the unit: `sudo sh scripts/build-agent.sh` (writes `dist/`).
+2. Replace the unit (a drop-in cannot remove `User=root` cleanly):
+   `sudo install -m 0644 dist/teraops-agent.service /etc/systemd/system/teraops-agent.service`.
+   Check `systemctl cat teraops-agent`: no drop-in may set `User=` or `RestrictSUIDSGID=`; remove any that does.
+3. `sudo systemctl daemon-reload`
+4. Install the agent: `sudo install -m 0755 dist/teraops-agent-linux-amd64 /usr/local/bin/teraops-agent`, then
+   `sudo systemctl restart teraops-agent`. `agent.yaml` needs no change.
+5. Verify: `grep -E 'Cap(Inh|Eff)|NoNewPrivs' /proc/$(systemctl show -p MainPID --value teraops-agent)/status`
+   shows `CapInh: 0000000000000000`, `CapEff: 000001ffffffffff`, `NoNewPrivs: 1`; the device page shows agent 0.2.2.
+6. The failed run stopped at `apt-get update`, before dpkg; `sudo dpkg --audit` should print nothing.
+7. Run **Apply security updates** as a dry-run. If it says the kernel/NVIDIA packages are not held, run the
+   `sudo apt-mark hold ...` line it gives, check `apt-mark showhold`, and dry-run again until it says
+   "checks passed". Then the real run.
+8. API and web: `docker compose up -d --build api web` (no migration).
+
 ## Key decisions
 
-All 63 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
+All 66 are in [docs/decisions.md](docs/decisions.md). The ones that matter most day to day:
 
 - **Toolchains in Docker:** nothing was installed globally; Go always runs in `golang:1.26.12-bookworm` (D-01, D-20).
 - **API style:** ClassOne API conventions with a `{"data": ...}` envelope and prefixed ids (D-02, D-04).
@@ -287,9 +327,13 @@ in the Docker volumes unless you add `-v`.
 
 ## Commits
 
-Newest first; the commit that updates this report for round 4 sits on top of these.
+Newest first; the commit that updates this report for round 5 sits on top of these.
 
 ```
+feb8ae6 Block 27: GPU activity at a glance
+b05a481 Block 26: fix real security updates (agent 0.2.2)
+779e5dd Agent 0.2.1: run security updates with NEEDRESTART_MODE=l, show each command's environment in results, cap result messages and keep full commands in the audit
+1023420 Update report and progress for round 4
 4825214 Colour disk temperatures by the thresholds saved in Settings for each disk type, computed by the API
 18e4c07 Make TOTP enrolment resumable: store the admin as pending, 30-minute window, local-only restart with a new secret, no login until confirmed, reset-admin covers it
 b1e0f61 Install the PWA behind an authenticating proxy: fetch the manifest with credentials, serve it as a manifest, never cache redirects in the service worker, document proxy settings
