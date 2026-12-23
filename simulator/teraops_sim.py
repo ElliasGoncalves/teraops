@@ -125,9 +125,9 @@ def _3070(i: int, limit: float = 110) -> SimGpu:
 
 
 def _apt(name: str, category: str, current: str, candidate: str, source: str, description: str,
-         held: bool = False) -> dict[str, Any]:
+         held: bool = False, protected: bool = False) -> dict[str, Any]:
     return {"name": name, "category": category, "version": candidate, "current_version": current, "source": source,
-            "description": description, "held": held}
+            "description": description, "held": held, "protected": protected}
 
 
 # Shaped like the agent's report: one-line package description, installed -> candidate, repository pocket.
@@ -139,7 +139,9 @@ APT_UPDATES = [
     _apt("sudo", "security", "1.9.15p5-3ubuntu5", "1.9.15p5-3ubuntu5.1", "noble-updates,noble-security",
          "Provide limited super user privileges to specific users"),
     _apt("nvidia-driver-550", "driver", "550.127.05-0ubuntu1", "550.144.03-0ubuntu1", "noble-updates",
-         "NVIDIA driver metapackage", held=True),
+         "NVIDIA driver metapackage", held=True, protected=True),
+    _apt("linux-image-generic", "security", "6.8.0-50.51", "6.8.0-51.52", "noble-updates,noble-security",
+         "Generic Linux kernel image", protected=True),
     _apt("docker-ce", "other", "5:28.0.4-1~ubuntu.24.04~noble", "5:28.1.1-1~ubuntu.24.04~noble", "noble",
          "Docker: the open-source application container engine"),
     _apt("htop", "other", "3.3.0-4build1", "3.3.0-5", "noble-updates", "interactive processes viewer"),
@@ -410,7 +412,8 @@ def plan(dev: SimDevice, action: str, params: dict[str, Any], limits: dict[int, 
         return [f"nvidia-smi -i {dev.gpu_uuid(g)} -pl {max(g.min_limit, round(g.default_limit * percent / 100))}"
                 for g in dev.gpus]
     if action == "apply_security_updates":
-        pkgs = " ".join(u["name"] for u in dev.updates if u["category"] == "security" and not u.get("held"))
+        pkgs = " ".join(u["name"] for u in dev.updates
+                        if u["category"] == "security" and not u.get("held") and not u.get("protected"))
         env = "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C"
         return [f"{env} apt-get update -q", f"{env} apt-get install --only-upgrade -y -q {pkgs}"]
     raise ValueError("unknown action")
@@ -545,6 +548,10 @@ class DeviceRunner:
                 result = {"status": "succeeded", "dry_run": True,
                           "message": "would run: " + " ; ".join(steps),
                           "details": {"steps": [f"would run: {s}" for s in steps], "simulated": True}}
+                if body["action"] == "apply_security_updates":  # like the agent's pre-flight (D-65)
+                    checks = "checks passed: kernel and NVIDIA packages held (simulated)"
+                    result["message"] += "\n" + checks
+                    result["details"]["checks"] = checks
             except ValueError as exc:
                 result = {"status": "rejected", "dry_run": True, "message": str(exc), "details": {}}
             log.info("%s: %s -> %s", self.dev.name, body["action"], result["status"])

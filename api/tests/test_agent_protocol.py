@@ -214,16 +214,17 @@ def test_updates_report_tracks_first_seen(env):
         "updates": {"source": "apt", "items": [
             {"name": "openssl", "category": "security", "description": "Secure Sockets Layer toolkit - cryptographic utility",
              "version": "3.0.13-0ubuntu3.5", "current_version": "3.0.13-0ubuntu3.4", "source": "noble-security"},
-            {"name": "nvidia-driver-550", "category": "driver", "held": True},
+            {"name": "nvidia-driver-550", "category": "driver", "held": True, "protected": True},
             {"name": "vim", "category": "other"},
+            {"name": "linux-image-generic", "category": "security", "protected": True},
         ]}}}
     with env.ws(paired["device_token"]) as ws:
         ws.receive_json()
         ws.send_json(report)
         ws.send_json({"type": "ping"})
-        assert wait_for(env, lambda: env.query(select(Device))[0].updates.get("total") == 3)
+        assert wait_for(env, lambda: env.query(select(Device))[0].updates.get("total") == 4)
     device = env.tc.get(f"/v1/devices/{paired['device_id']}").json()["data"]
-    assert device["updates"]["counts"] == {"security": 1, "driver": 1, "feature": 0, "other": 1}
+    assert device["updates"]["counts"] == {"security": 2, "driver": 1, "feature": 0, "other": 1}
     assert device["inventory"]["cpu_model"] == "AMD Ryzen 9"
     first = device["updates"]["items"][0]
     assert first["description"] == "Secure Sockets Layer toolkit - cryptographic utility"
@@ -231,6 +232,11 @@ def test_updates_report_tracks_first_seen(env):
         ("3.0.13-0ubuntu3.4", "3.0.13-0ubuntu3.5", "noble-security")
     # Older agents send neither field: they default to empty strings.
     assert device["updates"]["items"][2]["source"] == "" and device["updates"]["items"][2]["current_version"] == ""
+    # Agent 0.2.2 tells real holds from protected packages; older agents send only "held".
+    by_name = {u["name"]: u for u in device["updates"]["items"]}
+    assert (by_name["nvidia-driver-550"]["held"], by_name["nvidia-driver-550"]["protected"]) == (True, True)
+    assert (by_name["linux-image-generic"]["held"], by_name["linux-image-generic"]["protected"]) == (False, True)
+    assert by_name["vim"]["protected"] is False
     first_seen = first["first_seen"]
     # A second report keeps first_seen for the same package.
     with env.ws(paired["device_token"]) as ws:

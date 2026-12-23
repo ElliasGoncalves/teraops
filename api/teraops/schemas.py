@@ -168,7 +168,8 @@ class UpdateItem(_Model):
     version: str = Field(default="", max_length=80)  # candidate
     current_version: str = Field(default="", max_length=80)  # installed
     source: str = Field(default="", max_length=64)  # repository pocket ("noble-security") or Windows category
-    held: bool = False
+    held: bool = False  # a real apt hold (agent 0.2.2+; older agents also set it for protected packages)
+    protected: bool = False  # matches never_upgrade: TeraOps never installs it, but apt could unless held
 
 
 class UpdatesReport(_Model):

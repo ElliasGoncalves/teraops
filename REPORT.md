@@ -147,7 +147,8 @@ On each Linux host running agent 0.2.0:
 1. **Package:** `sudo apt install smartmontools` (7.0 or later, for `smartctl --json`). `smartd` is not needed.
 2. **Kernel module:** `sudo modprobe drivetemp`, and keep it across reboots with
    `echo drivetemp | sudo tee /etc/modules-load.d/drivetemp.conf` (SATA temperatures; NVMe needs nothing).
-3. **Agent user and capabilities:** keep the provided systemd unit (`User=root`). Root gives `CAP_SYS_RAWIO`
+3. **Agent user and capabilities:** keep the provided systemd unit (runs as root; from agent 0.2.2 without
+   `User=root`, see round 5 and D-65). Root gives `CAP_SYS_RAWIO`
    for SMART, read access to every `/proc/<pid>/io` (`CAP_SYS_PTRACE`) and to `/var/lib/docker/containers`
    (`CAP_DAC_READ_SEARCH`). No unit change is needed; the unit does not set `PrivateDevices`, so `/dev/sd*` and
    `/dev/nvme*` stay visible.

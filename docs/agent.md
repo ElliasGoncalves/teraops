@@ -37,6 +37,9 @@ the systemd unit and `SHA256SUMS`. Tests: `.\scripts\go.ps1 test ./...`.
    sudo systemctl daemon-reload && sudo systemctl enable --now teraops-agent
    ```
 
+   Use the unit as provided. It runs the agent as root without `User=root` and without `RestrictSUIDSGID`; see
+   [Permissions](#permissions) for why adding either breaks security updates.
+
    ```powershell
    # Windows (see agent/deploy/windows-service.md for running it at startup)
    .\teraops-agent-windows-amd64.exe pair --server http://<SERVER_HOST>:7951 --code ABCD-EFGH --config C:\ProgramData\TeraOps\agent.yaml
@@ -178,6 +181,47 @@ A result message longer than 1000 characters (a long package list) is shortened 
 lines are kept in the command's details and in the audit entry (`commands`). Agent 0.2.0 and earlier sent the
 long message as is, and the server dropped that result.
 
+### Pre-flight checks for security updates (agent 0.2.2)
+
+Before both the dry-run and the real run of `apply_security_updates` the agent checks, in this order, and refuses
+(status `rejected`, nothing runs) when one fails:
+
+1. **apt can drop privileges.** apt downloads as its `_apt` user and needs `CAP_SETUID` and `CAP_SETGID` (plus
+   `CAP_CHOWN`, `CAP_DAC_OVERRIDE`, `CAP_FOWNER`) for that. The agent reads `CapEff` from `/proc/self/status`;
+   if one is missing it says which, and that the unit probably sets `User=root` together with
+   `NoNewPrivileges=true`.
+2. **setuid bits are allowed.** It creates a temporary file and sets its setuid bit. Under
+   `RestrictSUIDSGID=true` that fails, and so would dpkg when it upgrades `login`, `sudo` or `passwd`.
+3. **Kernel and NVIDIA packages are held.** It lists installed packages (`dpkg-query -W`) and the holds
+   (`apt-mark showhold`). Every installed kernel metapackage (`linux-generic`, `linux-image-generic`,
+   `linux-headers-generic`, and their `-hwe-*` variants) and every installed NVIDIA driver package
+   (`nvidia-driver-*`, `nvidia-dkms-*`, `nvidia-utils-*`, `libnvidia-*-<version>`,
+   `linux-modules-nvidia-*`, `nvidia-container-toolkit`, ...) must be on hold. Otherwise the result is
+   "kernel/NVIDIA packages are not held — hold them first: sudo apt-mark hold <packages>". `never_upgrade`
+   keeps TeraOps from naming those packages, but apt may still pull them in as dependencies of a package it
+   does name; only a hold stops that. A machine without an NVIDIA driver passes with its kernel metapackages
+   held.
+
+The dry-run result shows the outcome on its own line, for example "checks passed: kernel and NVIDIA packages
+held (9), apt can drop privileges, setuid bits allowed", so a dry-run proves the real run will get past them.
+
+The **Pending updates** table shows `held` only for packages that are really on hold, and
+`protected (not held)` for packages that TeraOps will not install (`never_upgrade`) but that apt could still
+upgrade. Agents before 0.2.2 marked both as held.
+
+### Failed steps
+
+When a step fails, the result message is the step and its error on the first line, followed by the last 20
+lines of that step's output (stdout and stderr together), oldest lines dropped first to stay within 1000
+characters. The action dialog shows the first line as the result and the output below it; the Audit log shows
+the same lines. Example:
+
+```text
+refresh package lists failed: exit status 100
+...
+E: seteuid 42 failed - seteuid (1: Operation not permitted)
+```
+
 One action runs at a time. A pre-stop step that fails or times out is reported but does not block
 the shutdown, because waiting forever would be worse. Shutdown and reboot report their result before the
 machine goes down.
@@ -185,4 +229,39 @@ machine goes down.
 ## Permissions
 
 On Linux run the agent as root (systemd unit provided): RAPL counters, power limits, apt, shutdown, SMART
-(`CAP_SYS_RAWIO`) and the per-process disk I/O need it. On Windows a normal user can report metrics and pending updates; actions need an elevated service.
+(`CAP_SYS_RAWIO`) and the per-process disk I/O need it.
+
+The unit runs as root because that is systemd's default; it does **not** say `User=root`. Agent 0.2.1 and
+earlier shipped a unit with `User=root`, `NoNewPrivileges=true` and `RestrictSUIDSGID=true`, and a real
+security update failed with `E: seteuid 42 failed - seteuid (1: Operation not permitted)` and
+`Sub-process https returned an error code (112)` (dry-runs were fine because they run nothing). Root cause:
+
+- With an explicit `User=` systemd changes user itself before starting the agent and keeps only a few
+  capabilities across that change (the process showed `CapInh: 0000000000200100`, that is `CAP_SETPCAP` and
+  `CAP_SYS_ADMIN`). Exec as root normally restores the full set, but `NoNewPrivileges=true` forbids exactly
+  that, so the agent ran with `CapEff: 000001ffffffff7f`: everything except `CAP_SETUID` (bit 7). apt runs its
+  download methods as `_apt` and could not switch to that user. Without `User=`, or without
+  `NoNewPrivileges=true`, the agent keeps `000001ffffffffff`.
+- `RestrictSUIDSGID=true` makes setting a setuid or setgid bit fail, so dpkg fails to unpack `login`, `sudo`,
+  `passwd` and other packages with setuid programs ("error setting permissions ... Operation not permitted").
+
+Both were reproduced under systemd in an Ubuntu 24.04 container, removing one directive at a time; the agent's Go
+code and dependencies never change capabilities. The 0.2.2 unit drops both directives and keeps
+`NoNewPrivileges=true`, `ProtectHome=read-only`, `PrivateTmp=true`, `ProtectKernelTunables=true`,
+`ProtectControlGroups=true` and `LockPersonality=true` (D-65). A test in `agent/deploy` fails if `User=`,
+`RestrictSUIDSGID`, `CapabilityBoundingSet`, `SystemCallFilter`, `PrivateDevices` or similar directives come back.
+TeraOps does not use apt's `APT::Sandbox::User=root` workaround: it would not help dpkg, and the pre-flight check
+reports the cause instead.
+
+To update an existing install, replace the unit file rather than adding a drop-in (a drop-in cannot remove
+`User=root` cleanly):
+
+```bash
+sudo install -m 0644 dist/teraops-agent.service /etc/systemd/system/teraops-agent.service
+sudo rm -rf /etc/systemd/system/teraops-agent.service.d   # only if you made drop-ins that set User= or RestrictSUIDSGID=
+sudo systemctl daemon-reload
+sudo install -m 0755 dist/teraops-agent-linux-amd64 /usr/local/bin/teraops-agent
+sudo systemctl restart teraops-agent
+grep -E 'Cap(Inh|Eff)|NoNewPrivs' /proc/$(systemctl show -p MainPID --value teraops-agent)/status
+# expect CapInh: 0000000000000000 and CapEff: 000001ffffffffff
+``` On Windows a normal user can report metrics and pending updates; actions need an elevated service.

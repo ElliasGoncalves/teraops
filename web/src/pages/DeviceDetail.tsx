@@ -313,7 +313,11 @@ export function DeviceDetail() {
                   {[...updateItems].sort((a, b) => (a.category === "security" ? -1 : 0) - (b.category === "security" ? -1 : 0)).map((u) => (
                     <tr key={u.name}>
                       <td><span className={`badge ${u.category === "security" ? "warning" : "neutral"}`}>{u.category}</span>
-                        {u.held && <span className="badge neutral" title="Held or protected: never installed by TeraOps"> held</span>}</td>
+                        {u.held && <span className="badge neutral" title="On hold (apt-mark hold): never installed by TeraOps or apt"> held</span>}
+                        {!u.held && u.protected && (
+                          <span className="badge warning" title="Matches never_upgrade, so TeraOps never installs it, but it is not on hold: apt could still upgrade it as a dependency. Hold it with apt-mark hold.">
+                            {" "}protected (not held)</span>
+                        )}</td>
                       <td>{u.name}</td>
                       <td className="wrap small">
                         <div>{u.description || <span className="muted">No description</span>}</div>

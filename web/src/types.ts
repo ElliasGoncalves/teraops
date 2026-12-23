@@ -50,7 +50,10 @@ export interface UpdateItem {
   current_version?: string;
   /** Repository pocket ("noble-security") or Windows Update category. */
   source?: string;
+  /** A real apt hold. */
   held: boolean;
+  /** Matches never_upgrade: TeraOps never installs it, but apt could unless it is held (agent 0.2.2+). */
+  protected?: boolean;
   first_seen?: string;
 }
 

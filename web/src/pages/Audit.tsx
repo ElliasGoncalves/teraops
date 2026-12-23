@@ -8,6 +8,20 @@ const RESULT_CLASS: Record<string, string> = {
   success: "good", failure: "critical", denied: "critical", requested: "neutral", dry_run: "info",
 };
 
+/** Details as JSON, with a multi-line result message (a failed step's output) shown as lines. */
+export function AuditDetails({ details }: { details: Record<string, unknown> | null | undefined }) {
+  const d = details ?? {};
+  const message = typeof d.message === "string" ? d.message : "";
+  if (!message.includes("\n")) return <>{Object.keys(d).length ? JSON.stringify(d) : ""}</>;
+  const { message: _m, ...rest } = d;
+  return (
+    <>
+      {Object.keys(rest).length > 0 && <div>{JSON.stringify(rest)}</div>}
+      <pre className="cmd">{message}</pre>
+    </>
+  );
+}
+
 export function Audit() {
   const [items, setItems] = useState<AuditEntry[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
@@ -50,7 +64,7 @@ export function Audit() {
                 <td>{actionLabel(e.action)}</td>
                 <td>{e.device_id ? <Link to={`/devices/${e.device_id}`}>{e.target || e.device_id}</Link> : e.target}</td>
                 <td><span className={`badge ${RESULT_CLASS[e.result] ?? "neutral"}`}>{e.result.replace("_", "-")}</span></td>
-                <td className="wrap small muted mono">{Object.keys(e.details ?? {}).length ? JSON.stringify(e.details) : ""}</td>
+                <td className="wrap small muted mono"><AuditDetails details={e.details} /></td>
               </tr>
             ))}
           </tbody>

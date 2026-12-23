@@ -34,14 +34,18 @@ func TestParseAptList(t *testing.T) {
 	if byName["openssl"].Category != "security" || byName["openssl"].Held {
 		t.Fatalf("openssl: %+v", byName["openssl"])
 	}
-	if byName["nvidia-driver-550"].Category != "driver" || !byName["nvidia-driver-550"].Held {
-		t.Fatalf("nvidia driver must be a protected driver update: %+v", byName["nvidia-driver-550"])
+	// "held" means a real apt hold; never_upgrade patterns only mark a package protected (D-65).
+	if n := byName["nvidia-driver-550"]; n.Category != "driver" || n.Held || !n.Protected {
+		t.Fatalf("nvidia driver must be protected, not held: %+v", n)
 	}
-	if !byName["linux-image-generic"].Held {
-		t.Fatal("kernel must be protected")
+	if k := byName["linux-image-generic"]; k.Held || !k.Protected {
+		t.Fatalf("kernel must be protected, not held: %+v", k)
 	}
-	if !byName["curl"].Held {
-		t.Fatal("apt hold must be respected")
+	if c := byName["curl"]; !c.Held || c.Protected {
+		t.Fatalf("apt hold must be reported as held: %+v", c)
+	}
+	if got := strings.Join(SecurityPackages(items), " "); got != "libssl3t64 openssl" {
+		t.Fatalf("security packages %v: held (curl) and protected (kernel) never install", got)
 	}
 	if byName["docker-ce"].Category != "other" {
 		t.Fatalf("docker-ce: %+v", byName["docker-ce"])
@@ -199,4 +203,36 @@ func indexOf(s, sub string) int {
 		}
 	}
 	return -1
+}
+
+func TestInstalledParsesDpkgQuery(t *testing.T) {
+	fake := execx.NewFake()
+	fake.Responses["dpkg-query -W"] = execx.Result{Stdout: "ii  linux-generic\nhi  nvidia-driver-550\nrc  old-package\nii  libc6:amd64\n"}
+	c := &Checker{Runner: fake, GOOS: "linux"}
+	got, err := c.Installed(context.Background())
+	if err != nil || strings.Join(got, ",") != "linux-generic,nvidia-driver-550,libc6" {
+		t.Fatalf("got %v %v", got, err)
+	}
+}
+
+func TestMustHoldCoversKernelMetapackagesAndTheNvidiaStack(t *testing.T) {
+	for _, name := range []string{"linux-generic", "linux-image-generic", "linux-headers-generic",
+		"linux-generic-hwe-24.04", "nvidia-driver-550", "nvidia-driver-550-server", "nvidia-dkms-550",
+		"nvidia-utils-550", "libnvidia-compute-550", "linux-modules-nvidia-550-generic", "nvidia-container-toolkit",
+		"libnvidia-container1"} {
+		if !MustHold(name) {
+			t.Errorf("%s must be held", name)
+		}
+	}
+	for _, name := range []string{"linux-image-6.8.0-51-generic", "linux-firmware", "nvidia-settings", "nvidia-prime",
+		"openssl", "docker-ce", "screen-resolution-extra"} {
+		if MustHold(name) {
+			t.Errorf("%s must not be required to be held", name)
+		}
+	}
+	got := NotHeld([]string{"linux-generic", "nvidia-driver-550", "openssl", "linux-headers-generic"},
+		map[string]bool{"nvidia-driver-550": true})
+	if strings.Join(got, " ") != "linux-generic linux-headers-generic" {
+		t.Fatalf("got %v", got)
+	}
 }

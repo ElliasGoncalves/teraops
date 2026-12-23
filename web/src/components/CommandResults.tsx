@@ -23,7 +23,8 @@ export function wouldRun(cmd: Command): string[] {
   if (Array.isArray(steps) && steps.length > 0) {
     return steps.map((s) => String(s).replace(/^would run:\s*/, ""));
   }
-  const message = cmd.result?.message ?? "";
+  // The first line holds the commands; later lines are notes such as the pre-flight checks.
+  const message = (cmd.result?.message ?? "").split("\n")[0];
   const at = message.indexOf("would run:");
   const text = at >= 0 ? message.slice(at + "would run:".length) : message;
   return text.split(/\s;\s|;\s/).map((s) => s.trim()).filter(Boolean);
@@ -31,16 +32,28 @@ export function wouldRun(cmd: Command): string[] {
 
 type Line = { tone: "info" | "good" | "critical" | "neutral"; text: string; lines?: string[] };
 
+/** Lines after the first of a result message: a failed step's last output lines, or the pre-flight checks. */
+export function messageDetail(message: string | undefined): { head: string; rest: string[] } {
+  const [head, ...rest] = (message ?? "").split("\n");
+  return { head, rest: rest.filter((l) => l.trim() !== "") };
+}
+
 function describe(cmd: Command | null, timedOut: boolean, goingDown: boolean): Line {
   if (!cmd) return { tone: "neutral", text: timedOut ? "no result yet — see Audit log" : "sending…" };
   switch (cmd.status) {
-    case "dry_run":
-      return { tone: "info", text: "dry-run", lines: wouldRun(cmd).map((l) => `would run: ${l}`) };
+    case "dry_run": {
+      const checks = typeof cmd.result?.details?.checks === "string" ? [cmd.result.details.checks as string]
+        : messageDetail(cmd.result?.message).rest;
+      return { tone: "info", text: "dry-run", lines: [...wouldRun(cmd).map((l) => `would run: ${l}`), ...checks] };
+    }
     case "succeeded":
       return { tone: "good", text: cmd.result?.message ? `success: ${cmd.result.message}` : "success" };
     case "failed":
-    case "rejected":
-      return { tone: "critical", text: `failed: ${cmd.result?.message || cmd.status}` };
+    case "rejected": {
+      // "install security updates failed: exit status 100" plus the step's last output lines.
+      const { head, rest } = messageDetail(cmd.result?.message);
+      return { tone: "critical", text: `failed: ${head || cmd.status}`, lines: rest };
+    }
     case "no_result":
       return { tone: "neutral", text: "no result from the device — see Audit log" };
     default:

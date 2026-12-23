@@ -4,7 +4,7 @@
 # error when the script runs under sudo (root in the container, checkout owned by another user).
 set -eu
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.2.1}"
+VERSION="${1:-0.2.2}"
 for target in linux/amd64 windows/amd64; do
   goos="${target%/*}"; goarch="${target#*/}"; ext=""
   [ "$goos" = windows ] && ext=".exe"

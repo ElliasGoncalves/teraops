@@ -3,8 +3,11 @@ package actions
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -47,11 +50,14 @@ func newExec(t *testing.T, goos string, dryRun bool, enabled ...string) (*Execut
 	fake := execx.NewFake()
 	fake.Responses["nvidia-smi --query-gpu"] = execx.Result{Stdout: gpuCSV}
 	fake.Responses["apt list --upgradable"] = execx.Result{Stdout: aptList}
+	fake.Responses["dpkg-query -W"] = execx.Result{Stdout: "ii  openssl\nii  vim\n"}
 	return &Executor{
 		Cfg: cfg, Runner: fake, GOOS: goos,
-		GPU:     &nvidia.Client{Runner: fake, Binary: "nvidia-smi"},
-		Updates: &updates.Checker{Runner: fake, GOOS: goos, NeverUpgrade: cfg.Updates.NeverUpgrade},
-		Log:     slog.New(slog.NewTextHandler(io.Discard, nil)),
+		GPU:         &nvidia.Client{Runner: fake, Binary: "nvidia-smi"},
+		Updates:     &updates.Checker{Runner: fake, GOOS: goos, NeverUpgrade: cfg.Updates.NeverUpgrade},
+		Log:         slog.New(slog.NewTextHandler(io.Discard, nil)),
+		ProcStatus:  procStatus(t, fullCaps),
+		SetuidProbe: func() error { return nil },
 	}, fake
 }
 
@@ -59,12 +65,30 @@ func cmd(action string, params map[string]any) protocol.Command {
 	return protocol.Command{V: 1, ID: "cmd_1", DeviceID: "dev_1", Action: action, Params: params, Nonce: "n"}
 }
 
+// Capability sets as /proc/<pid>/status shows them: everything, and what the agent had under the old unit
+// (User=root + NoNewPrivileges=true: CAP_SETUID, bit 7, missing).
+const (
+	fullCaps   = "000001ffffffffff"
+	brokenCaps = "000001ffffffff7f"
+)
+
+func procStatus(t *testing.T, capEff string) string {
+	t.Helper()
+	p := filepath.Join(t.TempDir(), "status")
+	body := "Name:\tteraops-agent\nCapInh:\t0000000000200100\nCapPrm:\t" + capEff + "\nCapEff:\t" + capEff + "\nNoNewPrivs:\t1\n"
+	if err := os.WriteFile(p, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 func mutating(lines []string) []string {
 	out := []string{}
 	for _, l := range lines {
 		// Read-only queries: GPU state, pending updates, holds and cached package descriptions.
 		if !strings.HasPrefix(l, "nvidia-smi --query-gpu") && !strings.HasPrefix(l, "apt list") &&
-			!strings.HasPrefix(l, "apt-mark showhold") && !strings.HasPrefix(l, "apt-cache show ") {
+			!strings.HasPrefix(l, "apt-mark showhold") && !strings.HasPrefix(l, "apt-cache show ") &&
+			!strings.HasPrefix(l, "dpkg-query ") {
 			out = append(out, l)
 		}
 	}
@@ -242,6 +266,7 @@ func TestSecurityUpdatesDryRunShowsTheEnvironment(t *testing.T) {
 	env := "DEBIAN_FRONTEND=noninteractive NEEDRESTART_MODE=l LC_ALL=C "
 	want := "would run: " + env + "apt-get update -q ; " + env +
 		"apt-get install --only-upgrade -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold openssl"
+	want += "\nchecks passed: kernel packages held (0; no NVIDIA driver installed), apt can drop privileges, setuid bits allowed"
 	if res.Status != "succeeded" || res.Message != want {
 		t.Fatalf("got %q\nwant %q", res.Message, want)
 	}
@@ -266,6 +291,119 @@ func TestLongResultMessagesAreCappedForTheServer(t *testing.T) {
 	// Never cut inside a multi-byte character.
 	if !utf8.ValidString(CapMessage(strings.Repeat("é", 900))) {
 		t.Fatal("invalid UTF-8")
+	}
+}
+
+// The production bug: apt's download method could not drop to _apt and the result only said "exit status 100".
+func TestFailedStepReportsTheLastLinesOfOutput(t *testing.T) {
+	e, fake := newExec(t, "linux", false, config.ActionApplySecurityUpdates)
+	var stderr strings.Builder
+	for i := 1; i <= 30; i++ {
+		fmt.Fprintf(&stderr, "Get:%d http://archive.example.com noble-security InRelease\n", i)
+	}
+	stderr.WriteString("E: seteuid 42 failed - seteuid (1: Operation not permitted)\n" +
+		"E: Method https has died unexpectedly!\nE: Sub-process https returned an error code (112)")
+	fake.Responses["apt-get update"] = execx.Result{Stderr: stderr.String(), ExitCode: 100}
+	fake.Errors["apt-get update"] = errors.New("exit status 100")
+	res, _ := e.Execute(context.Background(), cmd(config.ActionApplySecurityUpdates, nil))
+	if res.Status != "failed" || !strings.HasPrefix(res.Message, "refresh package lists failed: exit status 100\n") {
+		t.Fatalf("got %+v", res)
+	}
+	if !strings.HasSuffix(res.Message, "E: Sub-process https returned an error code (112)") ||
+		!strings.Contains(res.Message, "E: seteuid 42 failed") {
+		t.Fatalf("message %q", res.Message)
+	}
+	// At most the last 20 lines, shortened from the start to fit the server's limit.
+	if n := strings.Count(res.Message, "\n"); n < 10 || n > 20 || len(res.Message) > MaxMessage {
+		t.Fatalf("want header + up to 20 lines within %d bytes, got %d lines, %d bytes", MaxMessage, n, len(res.Message))
+	}
+	if strings.Contains(res.Message, "Get:1 ") {
+		t.Fatal("old lines must be dropped first")
+	}
+	if m := mutating(fake.Lines()); len(m) != 1 {
+		t.Fatalf("must stop after the failed step, ran %v", m)
+	}
+}
+
+func TestFailureMessageKeepsTheNewestLinesWithinTheLimit(t *testing.T) {
+	long := strings.Repeat("x", 300)
+	out := strings.Repeat(long+"\n", 10) + "E: the real reason"
+	got := failureMessage("install security updates failed: exit status 100", out, 20)
+	if len(got) > MaxMessage || !strings.HasPrefix(got, "install security updates failed: exit status 100\n…") ||
+		!strings.HasSuffix(got, "E: the real reason") {
+		t.Fatalf("len %d: %q", len(got), got)
+	}
+	if failureMessage("x failed: boom", "  ", 20) != "x failed: boom" {
+		t.Fatal("no output: header only")
+	}
+}
+
+func TestPreflightRefusesWithoutCapSetuid(t *testing.T) {
+	for _, dry := range []bool{true, false} {
+		e, fake := newExec(t, "linux", dry, config.ActionApplySecurityUpdates)
+		e.ProcStatus = procStatus(t, brokenCaps)
+		res, _ := e.Execute(context.Background(), cmd(config.ActionApplySecurityUpdates, nil))
+		if res.Status != "rejected" || !strings.Contains(res.Message, "lacks CAP_SETUID") ||
+			!strings.Contains(res.Message, "remove User=root") {
+			t.Fatalf("dry=%v got %+v", dry, res)
+		}
+		if m := mutating(fake.Lines()); len(m) != 0 {
+			t.Fatalf("ran %v", m)
+		}
+	}
+	missing, err := MissingCaps("CapEff:\t000001ffffffff7f\n")
+	if err != nil || strings.Join(missing, ",") != "CAP_SETUID" {
+		t.Fatalf("got %v %v", missing, err)
+	}
+}
+
+func TestPreflightRefusesWhenSetuidBitsAreBlocked(t *testing.T) {
+	e, _ := newExec(t, "linux", true, config.ActionApplySecurityUpdates)
+	e.SetuidProbe = func() error { return errors.New("operation not permitted") }
+	res, _ := e.Execute(context.Background(), cmd(config.ActionApplySecurityUpdates, nil))
+	if res.Status != "rejected" || !strings.Contains(res.Message, "RestrictSUIDSGID") {
+		t.Fatalf("got %+v", res)
+	}
+}
+
+func TestHoldGuard(t *testing.T) {
+	installed := "ii  linux-generic\nii  linux-image-generic\nii  linux-headers-generic\nii  nvidia-driver-550\n" +
+		"ii  libnvidia-compute-550\nii  nvidia-container-toolkit\nii  openssl\n"
+	all := "linux-generic\nlinux-image-generic\nlinux-headers-generic\nnvidia-driver-550\nlibnvidia-compute-550\nnvidia-container-toolkit\n"
+	cases := []struct {
+		name, installed, holds, status, text string
+	}{
+		{"everything held", installed, all, "succeeded", "checks passed: kernel and NVIDIA packages held (6)"},
+		{"driver not held", installed, "linux-generic\nlinux-image-generic\nlinux-headers-generic\n", "rejected",
+			"kernel/NVIDIA packages are not held — hold them first: sudo apt-mark hold libnvidia-compute-550 nvidia-container-toolkit nvidia-driver-550"},
+		{"kernel not held", installed, "nvidia-driver-550\nlibnvidia-compute-550\nnvidia-container-toolkit\n", "rejected",
+			"hold them first: sudo apt-mark hold linux-generic linux-headers-generic linux-image-generic"},
+		{"no NVIDIA installed", "ii  linux-generic\nii  openssl\n", "linux-generic\n", "succeeded",
+			"checks passed: kernel packages held (1; no NVIDIA driver installed)"},
+	}
+	for _, c := range cases {
+		for _, dry := range []bool{true, false} {
+			e, fake := newExec(t, "linux", dry, config.ActionApplySecurityUpdates)
+			fake.Responses["dpkg-query -W"] = execx.Result{Stdout: c.installed}
+			fake.Responses["apt-mark showhold"] = execx.Result{Stdout: c.holds}
+			res, _ := e.Execute(context.Background(), cmd(config.ActionApplySecurityUpdates, nil))
+			if res.Status != c.status {
+				t.Fatalf("%s dry=%v: got %+v", c.name, dry, res)
+			}
+			text := res.Message
+			if res.Status == "succeeded" {
+				text, _ = res.Details["checks"].(string)
+			}
+			if !strings.Contains(text, c.text) {
+				t.Fatalf("%s dry=%v: %q does not contain %q", c.name, dry, text, c.text)
+			}
+			if res.Status == "rejected" && len(mutating(fake.Lines())) != 0 {
+				t.Fatalf("%s: refused runs must not run apt-get", c.name)
+			}
+			if dry && res.Status == "succeeded" && !strings.Contains(res.Message, "\n"+c.text) {
+				t.Fatalf("%s: the dry-run text must include the checks: %q", c.name, res.Message)
+			}
+		}
 	}
 }
 
@@ -295,5 +433,20 @@ func TestFailedStepReportsFailure(t *testing.T) {
 	res, _ := e.Execute(context.Background(), cmd(config.ActionRestartService, map[string]any{"name": "ollama"}))
 	if res.Status != "failed" || !strings.Contains(res.Message, "restart container ollama failed") {
 		t.Fatalf("got %+v", res)
+	}
+}
+
+// TestRealPreflight runs the capability and setuid checks against the real process, for checking a systemd unit
+// by hand: TERAOPS_REAL_PREFLIGHT=1 ./actions.test -test.run TestRealPreflight -test.v
+func TestRealPreflight(t *testing.T) {
+	if os.Getenv("TERAOPS_REAL_PREFLIGHT") == "" {
+		t.Skip("set TERAOPS_REAL_PREFLIGHT=1 to check the real process")
+	}
+	e, _ := newExec(t, "linux", true, config.ActionApplySecurityUpdates)
+	e.ProcStatus, e.SetuidProbe = "", nil // the defaults: /proc/self/status and a real chmod u+s
+	note, err := e.securityPreflight(context.Background())
+	t.Logf("preflight: note=%q err=%v", note, err)
+	if err != nil {
+		t.Fail()
 	}
 }

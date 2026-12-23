@@ -364,3 +364,19 @@ and later dpkg runs needrestart after upgrades, and in non-interactive mode it m
 including docker and containerd, which takes every container down; list mode only reports them, and restarts stay
 a decision for a quiet time. Showing the environment lets the dry-run prove it before a real run, and a long
 package list must not make the server drop the result. Agent version 0.2.1.
+
+## D-65 The agent unit runs as root without User=root or RestrictSUIDSGID, and security updates check first
+The systemd unit no longer sets `User=root` or `RestrictSUIDSGID=true`; it keeps `NoNewPrivileges=true` and the
+other protections. Before a dry-run or real run of `apply_security_updates` the agent checks that it has
+`CAP_SETUID`, `CAP_SETGID`, `CAP_CHOWN`, `CAP_DAC_OVERRIDE` and `CAP_FOWNER`, that it may set a setuid bit, and
+that every installed kernel metapackage and NVIDIA driver package is on hold; it refuses with the cause otherwise.
+A failed step reports its last 20 output lines within the 1000-character limit. Update items carry `protected`
+next to `held`, and `held` means a real hold. Reason: in production a real run failed with
+`seteuid 42 failed`. With an explicit `User=` systemd switches user itself and keeps only `CAP_SETPCAP` and
+`CAP_SYS_ADMIN` as inheritable; `NoNewPrivileges` then stops exec from regaining the full set, so `CAP_SETUID` was
+missing and apt could not drop to `_apt`. `RestrictSUIDSGID` would have broken dpkg next, on any package with a
+setuid program. Both were proven by removing one directive at a time under systemd. apt's
+`APT::Sandbox::User=root` would hide the first problem and not the second, so the agent reports instead. The hold
+check exists because `never_upgrade` only stops TeraOps from naming a package: apt can still upgrade a kernel or
+the NVIDIA driver as a dependency, which on a GPU server means a reboot into a driver that may not build. Agent
+version 0.2.2.

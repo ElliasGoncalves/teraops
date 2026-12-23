@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { CommandResults, wouldRun } from "./CommandResults";
+import { CommandResults, messageDetail, wouldRun } from "./CommandResults";
 import { DeviceDetail, gpuLabel } from "../pages/DeviceDetail";
 import { device, mockFetch, renderWithRouter } from "../test-utils";
 import type { Command, Gpu } from "../types";
@@ -35,6 +35,28 @@ describe("CommandResults", () => {
     mockFetch({ "GET /v1/commands/cmd_1": { body: { data: cmd("failed", "nvidia-smi: insufficient permissions") } } });
     renderResults();
     expect(await screen.findByText("failed: nvidia-smi: insufficient permissions")).toBeInTheDocument();
+  });
+
+  it("shows the failed step's last output lines below the error", async () => {
+    const message = "refresh package lists failed: exit status 100\nReading package lists...\nE: seteuid 42 failed - seteuid (1: Operation not permitted)";
+    mockFetch({ "GET /v1/commands/cmd_1": { body: { data: cmd("failed", message) } } });
+    renderResults();
+    expect(await screen.findByText("failed: refresh package lists failed: exit status 100")).toBeInTheDocument();
+    const pre = document.querySelector("pre.cmd")!;
+    expect(pre).toHaveTextContent("E: seteuid 42 failed - seteuid (1: Operation not permitted)");
+    expect(pre.textContent!.split("\n")).toHaveLength(2);
+  });
+
+  it("shows the pre-flight checks under the dry-run commands, not as a command", async () => {
+    const message = "would run: apt-get update ; apt-get install --only-upgrade -y openssl\nchecks passed: kernel and NVIDIA packages held (3)";
+    mockFetch({ "GET /v1/commands/cmd_1": { body: { data: cmd("dry_run", message) } } });
+    renderResults();
+    const pre = await screen.findByText(/would run: apt-get update/);
+    expect(pre.textContent!.split("\n")).toEqual([
+      "would run: apt-get update", "would run: apt-get install --only-upgrade -y openssl",
+      "checks passed: kernel and NVIDIA packages held (3)",
+    ]);
+    expect(messageDetail("one line")).toEqual({ head: "one line", rest: [] });
   });
 
   it("gives up after the timeout and points to the audit log", async () => {

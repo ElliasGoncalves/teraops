@@ -108,7 +108,9 @@ Actions and parameters:
 Pending update items (device detail `updates.items`): `name`, `category` (`security`, `driver`, `feature`,
 `other`), `description` (the package's one-line description on Linux, the update title on Windows), `version`
 (candidate), `current_version` (installed, Linux), `source` (repository pocket such as `noble-security`, or the
-Windows Update category), `held`, `first_seen`.
+Windows Update category), `held` (a real `apt-mark hold`), `protected` (matches `never_upgrade`, so TeraOps never
+installs it, whether or not it is held; agent 0.2.2 and later), `first_seen`. Agents before 0.2.2 also set `held`
+for protected packages.
 
 Power limits set by `set_power_limit` and `reduce_all_gpus` last until the next reboot (decision D-40).
 
@@ -205,7 +207,7 @@ status is in `GET /v1/settings` under `hiveos` (`mode`: `live`, `mock` or `disab
    - `{"type": "metrics", "data": {cpu, memory, disks, network, gpus, services, uptime_seconds,
      physical_disks, disk_top, container_io, disk_monitor}}` every 15 s (the last four from agent 0.2.0).
    - `{"type": "report", "data": {"inventory": {...}, "updates": {"source", "items": [{name, category,
-     description, version, held}], "error", "reboot_required"}}}` every 6 h and on request.
+     description, version, held, protected}], "error", "reboot_required"}}}` every 6 h and on request.
    - `{"type": "result", "command_id", "status": "succeeded"|"failed"|"rejected", "dry_run", "message",
      "details"}` after each command.
    - `{"type": "ping"}` keep-alive.

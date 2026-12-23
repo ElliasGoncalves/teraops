@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Route, Routes } from "react-router-dom";
 import { AuthProvider } from "../auth";
@@ -8,6 +8,7 @@ import { Overview } from "./Overview";
 import { AddDevice } from "./AddDevice";
 import { DeviceDetail } from "./DeviceDetail";
 import { Energy } from "./Energy";
+import { AuditDetails } from "./Audit";
 import { api, ApiError } from "../api";
 import { device, mockFetch, renderWithRouter } from "../test-utils";
 
@@ -200,5 +201,44 @@ describe("Pending updates", () => {
     const win = screen.getByText("KB5070001").closest("tr")!;
     expect(win).toHaveTextContent("2026-12 Cumulative Update for Windows 11");
     expect(win.querySelectorAll("td")[3]).toHaveTextContent("Security Updates");
+  });
+
+  it("says held only for real holds and flags protected packages that are not held", async () => {
+    const item = (name: string, held: boolean, prot: boolean) => ({ name, category: "security" as const, description: "", version: "2",
+      current_version: "1", source: "noble-security", held, protected: prot });
+    const d = device({
+      metrics: { gpus: [], power_w: 100 },
+      capabilities: { actions: [], services: [], dry_run: true },
+      updates: { counts: { security: 3, other: 0 }, total: 3, checked_at: "2026-12-18T05:00:00Z", source: "apt", items: [
+        item("nvidia-driver-550", true, true), item("linux-image-generic", false, true), item("openssl", false, false),
+      ] },
+    });
+    mockFetch({
+      "GET /v1/devices/dev_00000000000000000001": { body: { data: d } },
+      "GET /v1/devices/dev_00000000000000000001/commands": { body: { data: [] } },
+      "GET /v1/devices/dev_00000000000000000001/history": { body: { data: { metric: "cpu", range: "24h", step: 300, unit: "percent", series: [] } } },
+    });
+    renderWithRouter(<Routes><Route path="/devices/:id" element={<DeviceDetail />} /></Routes>, "/devices/dev_00000000000000000001");
+    const nvidia = (await screen.findByText("nvidia-driver-550")).closest("tr")!;
+    expect(nvidia).toHaveTextContent("held");
+    expect(nvidia).not.toHaveTextContent("protected (not held)");
+    const kernel = screen.getByText("linux-image-generic").closest("tr")!;
+    expect(kernel).toHaveTextContent("protected (not held)");
+    const openssl = screen.getByText("openssl").closest("tr")!;
+    expect(openssl).not.toHaveTextContent("held");
+  });
+});
+
+describe("Audit details", () => {
+  it("shows a multi-line result message as lines and the rest as JSON", () => {
+    render(<AuditDetails details={{ status: "failed", message: "install failed: exit status 100\nE: dpkg was interrupted" }} />);
+    expect(document.querySelector("pre.cmd")!.textContent).toBe("install failed: exit status 100\nE: dpkg was interrupted");
+    expect(screen.getByText('{"status":"failed"}')).toBeInTheDocument();
+  });
+
+  it("keeps single-line details as JSON", () => {
+    const { container } = render(<AuditDetails details={{ status: "dry_run", message: "would run: x" }} />);
+    expect(container).toHaveTextContent('{"status":"dry_run","message":"would run: x"}');
+    expect(container.querySelector("pre")).toBeNull();
   });
 });

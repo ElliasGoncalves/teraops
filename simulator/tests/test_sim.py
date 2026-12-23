@@ -143,6 +143,7 @@ def test_plan_enforces_allowlist_and_ranges():
         sim.plan(sim.BY_NAME["notebook-1"], "shutdown", {}, {})
     steps = sim.plan(dev, "apply_security_updates", {}, {})
     assert "nvidia" not in steps[1] and "openssl" in steps[1]
+    assert "linux-image-generic" not in steps[1]  # protected, even though it is not held
     assert len(sim.plan(dev, "reduce_all_gpus", {"percent": 80}, {})) == 5
 
 

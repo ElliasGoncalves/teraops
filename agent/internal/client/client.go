@@ -25,7 +25,7 @@ import (
 )
 
 // Version of the agent, set at build time.
-var Version = "0.2.1"
+var Version = "0.2.2"
 
 // Client runs the agent loop.
 type Client struct {

@@ -12,14 +12,17 @@ Type=simple
 ExecStart=/usr/local/bin/teraops-agent run --config /etc/teraops/agent.yaml
 Restart=always
 RestartSec=10
-# Root is needed for RAPL power counters, nvidia-smi power limits, apt and shutdown.
-User=root
+# Runs as root (the systemd default): RAPL power counters, nvidia-smi power limits, SMART, apt and shutdown
+# need it. Do not add User=root: with an explicit User= systemd switches user itself and keeps only a few
+# capabilities across the switch, and NoNewPrivileges=true then stops exec from restoring the full set. The
+# agent lost CAP_SETUID that way and apt failed ("seteuid 42 failed") when it dropped to its _apt user (D-65).
+# Do not add RestrictSUIDSGID=true either: dpkg must set setuid bits when it upgrades login, sudo or passwd.
+# Also avoid CapabilityBoundingSet=, SystemCallFilter= and PrivateDevices= (SMART needs CAP_SYS_RAWIO and /dev).
 NoNewPrivileges=true
 ProtectHome=read-only
 PrivateTmp=true
 ProtectKernelTunables=true
 ProtectControlGroups=true
-RestrictSUIDSGID=true
 LockPersonality=true
 
 [Install]

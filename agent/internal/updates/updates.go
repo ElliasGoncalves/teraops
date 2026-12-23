@@ -25,7 +25,10 @@ type Item struct {
 	// Source is where the update comes from: the repository pocket ("noble-security") or the Windows Update
 	// category ("Security Updates").
 	Source string `json:"source"`
-	Held   bool   `json:"held"` // on hold or protected: never installed by TeraOps
+	// Held is a real apt hold (`apt-mark showhold`). Protected means a never_upgrade pattern matches: TeraOps never
+	// installs it either, but apt itself could still upgrade it (for example as a dependency) unless it is held.
+	Held      bool `json:"held"`
+	Protected bool `json:"protected"`
 }
 
 // Report is the result of a check.
@@ -75,7 +78,7 @@ func (c *Checker) checkApt(ctx context.Context) Report {
 		rep.Error = "apt list failed"
 		return rep
 	}
-	holds := c.holds(ctx)
+	holds := c.Holds(ctx)
 	rep.Items = ParseAptList(res.Stdout, holds, c.NeverUpgrade)
 	c.describeApt(ctx, rep.Items)
 	flag := c.RebootFlag
@@ -88,7 +91,8 @@ func (c *Checker) checkApt(ctx context.Context) Report {
 	return rep
 }
 
-func (c *Checker) holds(ctx context.Context) map[string]bool {
+// Holds returns the packages on hold (`apt-mark showhold`).
+func (c *Checker) Holds(ctx context.Context) map[string]bool {
 	out := map[string]bool{}
 	res, err := c.Runner.Run(ctx, []string{"LC_ALL=C"}, "apt-mark", "showhold")
 	if err != nil {
@@ -99,6 +103,56 @@ func (c *Checker) holds(ctx context.Context) map[string]bool {
 			out[name] = true
 		}
 	}
+	return out
+}
+
+// Installed returns the installed packages (`dpkg-query`, read-only).
+func (c *Checker) Installed(ctx context.Context) ([]string, error) {
+	res, err := c.Runner.Run(ctx, []string{"LC_ALL=C"}, "dpkg-query", "-W", "-f=${db:Status-Abbrev} ${Package}\n")
+	if err != nil {
+		return nil, err
+	}
+	out := []string{}
+	for _, line := range strings.Split(res.Stdout, "\n") {
+		f := strings.Fields(line)
+		// "ii" installed, "hi" installed and on hold; "rc" (config files only) is not installed.
+		if len(f) == 2 && len(f[0]) >= 2 && f[0][1] == 'i' {
+			out = append(out, strings.SplitN(f[1], ":", 2)[0])
+		}
+	}
+	return out, nil
+}
+
+// Packages that must be on hold before TeraOps installs security updates (D-65): the kernel metapackages (they
+// pull a new kernel) and the NVIDIA driver and container stack (a driver change breaks running GPU workloads).
+var mustHold = []*regexp.Regexp{
+	regexp.MustCompile(`^linux-(generic|image-generic|headers-generic)(-hwe-[0-9.]+(-edge)?)?$`),
+	regexp.MustCompile(`^nvidia-(driver|dkms|kernel-common|kernel-source|utils|compute-utils|firmware|headless(-no-dkms)?)-[0-9]+`),
+	regexp.MustCompile(`^libnvidia-(compute|gl|decode|encode|extra|fbc1|cfg1|common|ml)-[0-9]+`),
+	regexp.MustCompile(`^linux-(modules|objects|signatures)-nvidia-`),
+	regexp.MustCompile(`^xserver-xorg-video-nvidia-[0-9]+`),
+	regexp.MustCompile(`^(nvidia-container-toolkit(-base)?|libnvidia-container1|libnvidia-container-tools)$`),
+}
+
+// MustHold reports whether a package belongs to the kernel or NVIDIA set that must be held.
+func MustHold(name string) bool {
+	for _, re := range mustHold {
+		if re.MatchString(name) {
+			return true
+		}
+	}
+	return false
+}
+
+// NotHeld returns the installed kernel or NVIDIA packages that are not on hold, sorted.
+func NotHeld(installed []string, holds map[string]bool) []string {
+	out := []string{}
+	for _, name := range installed {
+		if MustHold(name) && !holds[name] {
+			out = append(out, name)
+		}
+	}
+	sort.Strings(out)
 	return out
 }
 
@@ -170,7 +224,7 @@ func ParseAptList(output string, holds map[string]bool, never []string) []Item {
 		}
 		items = append(items, Item{
 			Name: name, Category: category, Version: truncate(version, 80), CurrentVersion: truncate(from, 80),
-			Source: truncate(suites, 64), Held: holds[name] || Protected(name, never),
+			Source: truncate(suites, 64), Held: holds[name], Protected: Protected(name, never),
 		})
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Name < items[j].Name })
@@ -191,7 +245,7 @@ func Protected(name string, patterns []string) bool {
 func SecurityPackages(items []Item) []string {
 	out := []string{}
 	for _, it := range items {
-		if it.Category == "security" && !it.Held {
+		if it.Category == "security" && !it.Held && !it.Protected {
 			out = append(out, it.Name)
 		}
 	}

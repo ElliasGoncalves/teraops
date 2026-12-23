@@ -69,7 +69,8 @@ A service or container listed in the agent's `services` has been down for 2 minu
 Security updates have been waiting for more than 7 days. TeraOps never installs updates on its own.
 
 - Linux: review the list on the device page, then **Apply security updates** (security pocket only; never held
-  packages, kernels or the NVIDIA driver). Needs password + 2FA and `apply_security_updates: true` in that agent's
+  packages, kernels or the NVIDIA driver). From agent 0.2.2 it refuses until the kernel metapackages and the
+  NVIDIA driver packages are on hold (`apt-mark hold`); rows marked "protected (not held)" need a hold. Needs password + 2FA and `apply_security_updates: true` in that agent's
   config. A reboot may be required afterwards (shown on the device page).
 - Windows: install through Windows Update on the machine. Remote Windows updates are on the roadmap.
 
@@ -140,6 +141,24 @@ refresh, so sleeping disks do not trigger it).
 2. Push needs HTTPS (see [deploy.md](deploy.md)). On iOS the app must be opened from the home screen icon.
 3. Check that alerts exist in the Alerts tab. If not, check Prometheus and Alertmanager:
    `docker compose ps` (all healthy) and `docker compose logs alertmanager --tail 50`.
+
+### Apply security updates failed or was refused
+
+The action dialog and the Audit log show the failed step and its last output lines.
+
+- **"apt cannot run from this agent: it lacks CAP_SETUID"**, or a failed run with
+  `E: seteuid 42 failed - seteuid (1: Operation not permitted)`: the systemd unit sets `User=root` together with
+  `NoNewPrivileges=true` (units shipped before agent 0.2.2). Replace the unit and restart the agent as in
+  [agent.md → Permissions](agent.md#permissions), then run the dry-run again.
+- **"dpkg cannot set setuid bits"**, or `error setting permissions of './usr/bin/newgrp'`: the unit sets
+  `RestrictSUIDSGID=true`. Same fix. If dpkg stopped half-way, run `sudo dpkg --configure -a` once the unit is
+  fixed, then `sudo apt-get -f install` if it asks for it.
+- **"kernel/NVIDIA packages are not held — hold them first"**: run the `sudo apt-mark hold ...` line from the
+  message (it lists the packages), check with `apt-mark showhold`, and try again. Upgrade the kernel and the NVIDIA
+  driver by hand at a planned time: `sudo apt-mark unhold ...`, upgrade, reboot, check `nvidia-smi`, hold again.
+- **"cannot list installed packages"**: `dpkg-query` failed; run `dpkg-query -W | head` on the host to see why.
+- Any other failure: the last lines of apt's output are in the message. `sudo apt-get update` on the host shows
+  the same error; fix it there (a broken repository, a full disk, a lock held by unattended-upgrades) and retry.
 
 ### A command stays "sent"
 

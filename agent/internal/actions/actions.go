@@ -48,6 +48,10 @@ type Executor struct {
 	GOOS        string
 	ForceDryRun bool
 	Log         *slog.Logger
+	// ProcStatus is the file the security-updates pre-flight reads capabilities from (default /proc/self/status).
+	ProcStatus string
+	// SetuidProbe checks that setuid bits can be set (default: on a temporary file). Overridable in tests.
+	SetuidProbe func() error
 }
 
 // DryRun is true when either the config or the --dry-run flag asks for it.
@@ -92,6 +96,17 @@ func (e *Executor) Execute(ctx context.Context, cmd protocol.Command) (protocol.
 		res.Status, res.Message = "rejected", fmt.Sprintf("action %q is not supported on %s", cmd.Action, e.GOOS)
 		return res, nil
 	}
+	checks := ""
+	if cmd.Action == config.ActionApplySecurityUpdates {
+		// Runs for dry-runs too, so a dry-run proves a real run can work (D-65).
+		note, err := e.securityPreflight(ctx)
+		if err != nil {
+			res.Status, res.Message = "rejected", CapMessage(err.Error())
+			res.Details = map[string]any{"checks": err.Error()}
+			return res, nil
+		}
+		checks = note
+	}
 	plan, final, err := e.plan(ctx, cmd)
 	if err != nil {
 		res.Status, res.Message = "rejected", err.Error()
@@ -109,14 +124,20 @@ func (e *Executor) Execute(ctx context.Context, cmd protocol.Command) (protocol.
 			e.Log.Info("dry-run: would run", "action", cmd.Action, "command", l)
 		}
 		res.Status = "succeeded"
-		res.Message = CapMessage("would run: " + strings.Join(lines, " ; "))
+		res.Message = withNote("would run: "+strings.Join(lines, " ; "), checks)
 		res.Details = map[string]any{"commands": lines}
+		if checks != "" {
+			res.Details["checks"] = checks
+		}
 		return res, nil
 	}
 	outputs, failed := e.run(ctx, plan)
 	res.Details = map[string]any{"commands": lines, "steps": outputs}
+	if checks != "" {
+		res.Details["checks"] = checks
+	}
 	if failed != "" {
-		res.Status, res.Message = "failed", CapMessage(failed)
+		res.Status, res.Message = "failed", failed
 		return res, nil
 	}
 	res.Status, res.Message = "succeeded", "done"
@@ -145,7 +166,8 @@ func (e *Executor) run(ctx context.Context, plan []Step) ([]map[string]any, stri
 		if err != nil {
 			e.Log.Warn("step failed", "command", s.Line(), "error", err)
 			if !s.ContinueOnError {
-				return outputs, fmt.Sprintf("%s failed: %v", s.Description, err)
+				// The last lines of output say why ("E: ..."), not only "exit status 100".
+				return outputs, failureMessage(fmt.Sprintf("%s failed: %v", s.Description, err), out, failureLines)
 			}
 		}
 	}
@@ -309,14 +331,22 @@ func (e *Executor) updatesPlan(ctx context.Context) ([]Step, *Step, error) {
 // MaxMessage is the longest result message the server accepts; a longer result would be dropped whole.
 const MaxMessage = 1000
 
+// failureLines is how many output lines of a failed step go into the result message.
+const failureLines = 20
+
 // CapMessage shortens a result message to MaxMessage. The full command lines stay in Details["commands"], which
 // the server keeps with the command and in the audit log.
-func CapMessage(s string) string {
-	if len(s) <= MaxMessage {
+func CapMessage(s string) string { return capTo(s, MaxMessage) }
+
+func capTo(s string, n int) string {
+	if len(s) <= n {
 		return s
 	}
 	const note = " … (shortened; full commands in the command details)"
-	cut := MaxMessage - len(note)
+	cut := n - len(note)
+	if cut < 0 {
+		cut = 0
+	}
 	for cut > 0 && !utf8.RuneStart(s[cut]) {
 		cut--
 	}
